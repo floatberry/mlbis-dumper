@@ -1133,7 +1133,7 @@
 		singleExport.appendChild(decompBlz);
 		singleExport.appendChild(decompBlzUnpacked);
 
-		let singleDecompDropdown = arm7Unpacked ? decompRawUnpacked : decompRaw;
+		let singleDecompDropdown = arm7Unpacked ? decompRawUnpacked : decompRawOnly;
 		singleDecompDropdown.style.display = 'inline-block';
 
 		const singleDump = button('Dump', () => {
@@ -1578,12 +1578,6 @@
 	const fsext = (window.fsext = createSection('File System (Extended)', section => {
 		const fsext = {};
 
-		const fixedIndices = (fsext.fixedIndices = (o, end, dat) => {
-			const indices = [];
-			for (; o < end; o += 4) indices.push(dat.getInt32(o, true));
-			return indices;
-		});
-
 		const fixedSegments = (fsext.fixedSegments = (o, end, size, dat) => {
 			const segments = [];
 			for (; o < end; o += size) segments.push(sliceDataView(dat, o, o + size));
@@ -1636,8 +1630,8 @@
 			// fsext.fobjpc = unpackSegmentedFile(fs.overlay(3), 0xbdb0);
 			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0xb8a0, fs.get('/FPaf/FPaf.dat'));
 
-			fsext.fieldAnimeIndices = fixedIndices(0x18e84, 0x19fd0, fs.overlay(3));
-			fsext.fieldRoomIndices = fixedIndices(0x19fd0, 0x1d504, fs.overlay(3));
+			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0x18e84, 0x19fd0));
+			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0x19fd0, 0x1d504));
 			fsext.fmapmetadata = fixedSegments(0x98a0, 0x98a0 + 12 * 0x2a9, 12, fs.overlay(3));
 			fsext.fobjPalettes = fixedSegments(0x150c8, 0x15854, 4, fs.overlay(3));
 
@@ -1700,8 +1694,8 @@
 			// fsext.fobjpc = varLengthSegments(0xbdb0, fs.overlay(3));
 			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0xb8a0, fs.get('/FPaf/FPaf.dat'));
 			fsext.fmapmetadata = fixedSegments(0x98a0, 0x98a0 + 12 * 0x2a9, 12, fs.overlay(3));
-			fsext.fieldAnimeIndices = fixedIndices(0x18e84, 0x19fd0, fs.overlay(3));
-			fsext.fieldRoomIndices = fixedIndices(0x19fd0, 0x1d504, fs.overlay(3));
+			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0x18e84, 0x19fd0));
+			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0x19fd0, 0x1d504));
 
 			const ov11 = fs.overlay(11);
 			const ov11Base = ovt.overlays[11].ramStart;
@@ -1731,8 +1725,8 @@
 			// fsext.fobjpc = varLengthSegments(0xc01c, fs.overlay(3));
 			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0xbb0c, fs.get('/FPaf/FPaf.dat'));
 			fsext.fmapmetadata = fixedSegments(0x9b00, 0x9b00 + 12 * 0x2a9, 12, fs.overlay(3));
-			fsext.fieldAnimeIndices = fixedIndices(0x19710, 0x1a85c, fs.overlay(3));
-			fsext.fieldRoomIndices = fixedIndices(0x1a85c, 0x1dd90, fs.overlay(3));
+			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0x19710, 0x1a85c));
+			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0x1a85c, 0x1dd90));
 
 			const ov11 = fs.overlay(11);
 			const ov11Base = ovt.overlays[11].ramStart;
@@ -1762,8 +1756,8 @@
 			// fsext.fobjpc = varLengthSegments(0xbdb0, fs.overlay(3));
 			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0xb8a0, fs.get('/FPaf/FPaf.dat'));
 			fsext.fmapmetadata = fixedSegments(0x98a0, 0x98a0 + 12 * 0x2a9, 12, fs.overlay(3));
-			fsext.fieldAnimeIndices = fixedIndices(0x18e84, 0x19fd0, fs.overlay(3));
-			fsext.fieldRoomIndices = fixedIndices(0x19fd0, 0x1d504, fs.overlay(3));
+			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0x18e84, 0x19fd0));
+			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0x19fd0, 0x1d504));
 
 			const ov11 = fs.overlay(11);
 			const ov11Base = ovt.overlays[11].ramStart;
@@ -1793,8 +1787,8 @@
 			// fsext.fobjpc = varLengthSegments(0x97f8, fs.overlay(3));
 			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0x965c, fs.get('/FPaf/FPaf.dat'));
 			fsext.fmapmetadata = fixedSegments(0x92bc, 0x92bc + 12 * 0x21, 12, fs.overlay(3));
-			fsext.fieldAnimeIndices = fixedIndices(0xe220, 0xe318, fs.overlay(3));
-			fsext.fieldRoomIndices = fixedIndices(0xe498, 0xe72c, fs.overlay(3));
+			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0xe220, 0xe318));
+			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0xe498, 0xe72c));
 
 			const ov11 = fs.overlay(11);
 			const ov11Base = ovt.overlays[11].ramStart;
@@ -1824,8 +1818,8 @@
 			// fsext.fobjpc = varLengthSegments(0x97f8, fs.overlay(3));
 			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0x965c, fs.get('/FPaf/FPaf.dat'));
 			fsext.fmapmetadata = fixedSegments(0x92bc, 0x92bc + 12 * 0x21, 12, fs.overlay(3));
-			fsext.fieldAnimeIndices = fixedIndices(0xe164, 0xe25c, fs.overlay(3));
-			fsext.fieldRoomIndices = fixedIndices(0xe3dc, 0xe670, fs.overlay(3));
+			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0xe164, 0xe25c));
+			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0xe3dc, 0xe670));
 
 			const ov11 = fs.overlay(11);
 			const ov11Base = ovt.overlays[11].ramStart;

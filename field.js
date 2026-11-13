@@ -506,6 +506,7 @@ window.initField = () => {
 						);
 
 						const lines = [];
+						lines.push(`Flags: <code>${str16(flags)}</code>`);
 						lines.push(`<code>([${x1}..${x1 + x2}], [${y1}..${y1 + y2}], ${z})</code>`);
 						const xRange = !(flags & 2) || enterX2 === 1 ? enterX1 : `[${enterX1}..${enterX1 + enterX2}]`;
 						const yRange = !(flags & 2) || enterY2 === 1 ? enterY1 : `[${enterY1}..${enterY1 + enterY2}]`;
