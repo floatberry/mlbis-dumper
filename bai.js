@@ -612,28 +612,28 @@ window.initBai = () => {
 		// Converts a script's binary into a linked-list of commands (type "cmd") or unknowns (type "unknown").
 		// This is the representation that other decompiler steps work with.
 		bai.decompiler.first = dat => {
-			// the first u16 of a script doesn't seem to be used (it's always 6), but it matches the # of events
+			// the first u16 of a script doesn't seem to be used (it's always 6), but it matches the # of routines
 
-			const eventLocation = eventIdx => {
-				const o = eventIdx * 2 + 2;
+			const routineLocation = routineIdx => {
+				const o = routineIdx * 2 + 2;
 				const jumpOffset = dat.getUint16(o, true); // unsigned offset, NOT signed
 				if (jumpOffset === 0) return 0; // nothing bound
 				return jumpOffset + o;
 			};
-			const events = {
-				default: dat.getUint16(0, true) * 2 + 2, // clBtlAIBase virtual fun_0x28
-				otherMonsterTurn: eventLocation(0),
-				monsterInit: eventLocation(1),
-				monsterTurn: eventLocation(2),
-				playerTurn: eventLocation(3),
-				unknown5: eventLocation(4),
-				unknown6: eventLocation(5),
+			const routines = {
+				init: dat.getUint16(0, true) * 2 + 2, // clBtlAIBase virtual fun_0x28
+				playerItem: routineLocation(0),
+				monInit: routineLocation(1),
+				monTurn: routineLocation(2),
+				playerTurn: routineLocation(3),
+				playerVacuum: routineLocation(4),
+				monAssist: routineLocation(5),
 			};
 
 			const locationStack = [];
-			if (events.default) locationStack.push(events.default);
+			if (routines.init) locationStack.push(routines.init);
 			for (let i = 0; i < 6; ++i) {
-				const location = eventLocation(i);
+				const location = routineLocation(i);
 				if (location) locationStack.push(location);
 			}
 			const headerEnd = Math.min(...locationStack);
@@ -736,7 +736,7 @@ window.initBai = () => {
 				}
 			}
 
-			return { dat, events, head, tail };
+			return { dat, routines, head, tail };
 		};
 
 		// Discovers arrays and Shift-JIS strings from commands that use them. Breaks apart "unknown" types.
@@ -854,7 +854,7 @@ window.initBai = () => {
 		bai.decompiler.guaranteedFunctions = decomp => {
 			const functionLabels = new Map();
 			const addFunctionLabel = (location, name) => {
-				if (!location) return; // for unbound events
+				if (!location) return; // for unbound routines
 				if (!name) name = `fun_${str16(location)}`;
 
 				const others = functionLabels.get(location);
@@ -862,16 +862,16 @@ window.initBai = () => {
 				else functionLabels.set(location, new Set([name]));
 			};
 
-			// 1. add event functions
-			addFunctionLabel(decomp.events.otherMonsterTurn, 'event_other_monster_turn');
-			addFunctionLabel(decomp.events.monsterInit, 'event_monster_init');
-			addFunctionLabel(decomp.events.monsterTurn, 'event_monster_turn');
-			addFunctionLabel(decomp.events.playerTurn, 'event_player_turn');
-			addFunctionLabel(decomp.events.unknown5, 'event_unknown5');
-			addFunctionLabel(decomp.events.unknown6, 'event_unknown6');
+			// 1. add routine functions
+			addFunctionLabel(decomp.routines.playerItem, 'routinePlayerItem');
+			addFunctionLabel(decomp.routines.monInit, 'routineMonInit');
+			addFunctionLabel(decomp.routines.monTurn, 'routineMonTurn');
+			addFunctionLabel(decomp.routines.playerTurn, 'routinePlayerTurn');
+			addFunctionLabel(decomp.routines.playerVacuum, 'routinePlayerVacuum');
+			addFunctionLabel(decomp.routines.monAssist, 'routineMonAssist');
 
-			// add the default event last, because in mon scripts it points to some other event instead
-			if (!functionLabels.has(decomp.events.default)) addFunctionLabel(decomp.events.default, 'event_default');
+			// add the default routine last, because in mon scripts it points to some other routine instead
+			if (!functionLabels.has(decomp.routines.init)) addFunctionLabel(decomp.routines.init, 'routineInit');
 
 			// 2. add functions from commands that are known to work with functions (and not just jump offsets)
 			let node = decomp.head;
@@ -1986,13 +1986,13 @@ window.initBai = () => {
 					const formatLocation = location => (location ? `@ ${str16(location)}` : 'n/a');
 					output.push(
 						[
-							`0000 // event_default ${formatLocation(decomp.events.default)}`,
-							`0002 // event_other_monster_turn ${formatLocation(decomp.events.otherMonsterTurn)}`,
-							`0004 // event_monster_init ${formatLocation(decomp.events.monsterInit)}`,
-							`0006 // event_monster_turn ${formatLocation(decomp.events.monsterTurn)}`,
-							`0008 // event_player_turn ${formatLocation(decomp.events.playerTurn)}`,
-							`000a // event_unknown5 ${formatLocation(decomp.events.unknown5)}`,
-							`000c // event_unknown6 ${formatLocation(decomp.events.unknown6)}`,
+							`0000 // routineInit ${formatLocation(decomp.routines.default)}`,
+							`0002 // routinePlayerItem ${formatLocation(decomp.routines.playerItem)}`,
+							`0004 // routineMonInit ${formatLocation(decomp.routines.monInit)}`,
+							`0006 // routineMonTurn ${formatLocation(decomp.routines.monTurn)}`,
+							`0008 // routinePlayerTurn ${formatLocation(decomp.routines.playerTurn)}`,
+							`000a // routinePlayerVacuum ${formatLocation(decomp.routines.playerVacuum)}`,
+							`000c // routineMonAssist ${formatLocation(decomp.routines.monAssist)}`,
 						].join(isHtml ? '<br>' : '\n'),
 					);
 				} else if (node.type === 'unknown') {
