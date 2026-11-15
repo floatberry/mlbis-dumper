@@ -41,11 +41,14 @@ window.initField = () => {
 		let updateOverlay3dTriangles = true;
 
 		// define options UI
+		const optionRowContainer = document.createElement('div');
+		section.appendChild(optionRowContainer);
+
 		const options = (field.options = {});
 		const optionRows = [0, 1].map(() => document.createElement('div'));
-		for (const row of optionRows) section.appendChild(row);
+		for (const row of optionRows) optionRowContainer.appendChild(row);
 
-		optionRows[0].style.cssText = 'position: sticky; top: 0; z-index: 5; background: var(--bg);';
+		optionRowContainer.style.cssText = 'position: sticky; top: 0; z-index: 5; background: var(--bg);';
 
 		options.roomDropdown = dropdown(
 			field.rooms.map((_, i) => `Room 0x${i.toString(16)}`),
