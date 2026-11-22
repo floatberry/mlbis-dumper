@@ -621,7 +621,7 @@ window.initBai = () => {
 				return jumpOffset + o;
 			};
 			const routines = {
-				init: dat.getUint16(0, true) * 2 + 2, // clBtlAIBase virtual fun_0x28
+				default: dat.getUint16(0, true) * 2 + 2, // clBtlAIBase virtual fun_0x28
 				playerItem: routineLocation(0),
 				monInit: routineLocation(1),
 				monTurn: routineLocation(2),
@@ -631,7 +631,7 @@ window.initBai = () => {
 			};
 
 			const locationStack = [];
-			if (routines.init) locationStack.push(routines.init);
+			if (routines.default) locationStack.push(routines.default);
 			for (let i = 0; i < 6; ++i) {
 				const location = routineLocation(i);
 				if (location) locationStack.push(location);
@@ -871,7 +871,7 @@ window.initBai = () => {
 			addFunctionLabel(decomp.routines.monAssist, 'routineMonAssist');
 
 			// add the default routine last, because in mon scripts it points to some other routine instead
-			if (!functionLabels.has(decomp.routines.init)) addFunctionLabel(decomp.routines.init, 'routineInit');
+			if (!functionLabels.has(decomp.routines.default)) addFunctionLabel(decomp.routines.default, 'routineDefault');
 
 			// 2. add functions from commands that are known to work with functions (and not just jump offsets)
 			let node = decomp.head;
@@ -1986,7 +1986,7 @@ window.initBai = () => {
 					const formatLocation = location => (location ? `@ ${str16(location)}` : 'n/a');
 					output.push(
 						[
-							`0000 // routineInit ${formatLocation(decomp.routines.default)}`,
+							`0000 // routineDefault ${formatLocation(decomp.routines.default)}`,
 							`0002 // routinePlayerItem ${formatLocation(decomp.routines.playerItem)}`,
 							`0004 // routineMonInit ${formatLocation(decomp.routines.monInit)}`,
 							`0006 // routineMonTurn ${formatLocation(decomp.routines.monTurn)}`,
