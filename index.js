@@ -1890,7 +1890,7 @@
 		rfx.parse = dat => {
 			const tracks = [];
 			const rawSegments = unpackSegmented16(dat);
-			for (let i = 0; i < rawSegments.length; ++i) {
+			for (let i = 0; i < rawSegments.length - 1; ++i) {
 				const u16 = bufToU16(rawSegments[i]);
 				const s16 = bufToS16(rawSegments[i]);
 
@@ -1998,54 +1998,58 @@
 		};
 
 		rfx.keyframeIdx = (offsetChannel, tick, output) => {
-			// if before the first keyframe's offset, return -1
-			// if at or after the last keyframe:
-			// - if its offset is 0, return its index
-			// - otherwise, return -1
-			output.idx = -1;
+			// - if before the first keyframe, set index to -1
+			// - if after the last keyframe (and it's nonzero), set index to -1
+			// otherwise, index ranges from (current keyframe) to (next nonzero keyframe minus one)
+			output.leftIdx = -1;
+			output.rightIdx = -1;
 			output.tick = tick;
-
 			for (let kfIdx = 0; kfIdx + 1 < offsetChannel.length; ++kfIdx) {
-				const keyframeOffset = offsetChannel[1 + kfIdx];
-				if (tick < keyframeOffset) return;
+				const offset = offsetChannel[1 + kfIdx];
+				if (tick < offset) return;
 
-				output.idx = kfIdx;
-				tick -= keyframeOffset;
+				if (offset || output.leftIdx === -1) output.leftIdx = kfIdx;
+				output.rightIdx = kfIdx;
+				tick -= offset;
 				output.tick = tick;
 			}
 
-			if (offsetChannel[offsetChannel.length - 1]) output.idx = -1;
+			if (offsetChannel[offsetChannel.length - 1]) {
+				// tick went past the last keyframe, but it didn't end in a 0 offset
+				output.leftIdx = output.rightIdx = -1;
+			}
 		};
 
-		rfx.interpolateChannel = (offsetChannel, channel, keyframeIdx, keyframeTick) => {
+		rfx.interpolateChannel = (offsetChannel, channel, keyframe) => {
+			const { leftIdx, rightIdx, tick } = keyframe;
 			const mode = channel[0] >> 10;
-			const duration = offsetChannel[2 + keyframeIdx];
+			const duration = offsetChannel[2 + rightIdx];
 			if (duration) {
 				if (mode === 1) {
 					// linear
-					const from = channel[1 + keyframeIdx];
-					const to = channel[2 + keyframeIdx];
-					return from + (to - from) * keyframeTick / duration;
+					const from = channel[1 + leftIdx];
+					const to = channel[2 + rightIdx];
+					return from + (to - from) * tick / duration;
 				}
 
 				if (mode === 2) {
 					// quadratic
-					const from = channel[1 + keyframeIdx];
-					const to = channel[2 + keyframeIdx];
-					const alpha = keyframeTick / duration;
+					const from = channel[1 + leftIdx];
+					const to = channel[2 + rightIdx];
+					const alpha = tick / duration;
 					const lerped = from + (to - from) * alpha;
 
 					// TODO: not totally accurate due to rounding
 					let before, after;
-					if (keyframeIdx !== 0) {
-						const previousDuration = offsetChannel[1 + keyframeIdx];
-						before = from + (from - channel[0 + keyframeIdx]) * keyframeTick / previousDuration;
+					if (leftIdx !== 0) {
+						const previousDuration = offsetChannel[1 + leftIdx];
+						before = from + (from - channel[0 + leftIdx]) * tick / previousDuration;
 						before = (before + lerped) / 2; // average
 					}
 
-					if (keyframeIdx + 3 < channel.length) {
-						const nextDuration = offsetChannel[3 + keyframeIdx];
-						after = to + (channel[3 + keyframeIdx] - to) * keyframeTick / nextDuration;
+					if (rightIdx + 3 < channel.length) {
+						const nextDuration = offsetChannel[3 + rightIdx];
+						after = to + (channel[3 + rightIdx] - to) * tick / nextDuration;
 						after = (after + lerped) / 2; // average
 					}
 
@@ -2061,7 +2065,7 @@
 			}
 
 			// instant (mode 0, or other undefined mode, or duration 0)
-			return channel[1 + keyframeIdx];
+			return channel[1 + leftIdx];
 		};
 
 		rfx.compile = tracks => {
@@ -2191,127 +2195,137 @@
 			}
 		};
 
-		rfx.pafApply = (palette, tracks, tick) => {
-			const track = tracks?.[0];
-			if (!track) return;
-
-			const keyframe = { idx: -1, tick: 0 };
+		rfx.pafApply = (palette, tracks, globalTick, effectId) => {
+			const keyframe = { leftIdx: -1, rightIdx: -1, tick: 0 };
 
 			let src = 0, size = 0, dst = 0; // palette
 			let red = 0, green = 0, blue = 0; // kf_color
-			for (const matrix of track.matrices) {
-				const opcode = matrix[0][0] & 0x3f;
-				if (opcode === 2) {
-					// palette
-					dst = matrix[1][1];
-					size = matrix[2][1];
-					src = matrix[3][1];
 
-					// these fixes (which ensure no out-of-bound read/writes are done) are always done when applying
-					// changes, so might as well fix them now
-					if (palette.length - dst < size) size = palette.length - dst;
-					if (palette.length - src < size) size = palette.length - src;
-				} else if (opcode === 3) {
-					// kf_color
-					let redRow, greenRow, blueRow;
-					for (let y = 1; y < matrix.length; ++y) {
-						const field = matrix[y][0] & 0x3ff;
-						const mode = matrix[y][0] >> 10;
+			const doSubtrack = (track, tick) => {
+				for (const matrix of track.matrices) {
+					const opcode = matrix[0][0] & 0x3f;
+					if (opcode === 2) {
+						// palette
+						dst = matrix[1][1];
+						size = matrix[2][1];
+						src = matrix[3][1];
 
-						if (field === 0x1c) redRow = matrix[y];
-						else if (field === 0x1d) greenRow = matrix[y];
-						else if (field === 0x1e) blueRow = matrix[y];
-					}
+						// these fixes (which ensure no out-of-bound read/writes are done) are always made when applying
+						// changes, so might as well fix them now
+						if (palette.length - dst < size) size = palette.length - dst;
+						if (palette.length - src < size) size = palette.length - src;
+					} else if (opcode === 3) {
+						// kf_color
+						let redRow, greenRow, blueRow;
+						for (let y = 1; y < matrix.length; ++y) {
+							const field = matrix[y][0] & 0x3ff;
+							if (field === 0x1c) redRow = matrix[y];
+							else if (field === 0x1d) greenRow = matrix[y];
+							else if (field === 0x1e) blueRow = matrix[y];
+						}
 
-					if (!redRow || !greenRow || !blueRow) continue;
+						rfx.keyframeIdx(matrix[0], tick, keyframe);
+						if (keyframe.leftIdx !== -1) {
+							red = redRow ? rfx.interpolateChannel(matrix[0], redRow, keyframe) | 0 : 0;
+							green = greenRow ? rfx.interpolateChannel(matrix[0], greenRow, keyframe) | 0 : 0;
+							blue = blueRow ? rfx.interpolateChannel(matrix[0], blueRow, keyframe) | 0 : 0;
+						}
+					} else if (opcode === 4) {
+						// kf_rotate
+						rfx.keyframeIdx(matrix[0], tick, keyframe);
+						if (keyframe.leftIdx !== -1) {
+							const value = rfx.interpolateChannel(matrix[0], matrix[1], keyframe);
+							const shift = ((value * size / 100) + 0.5) | 0;
+							const original = new Uint32Array(size);
+							original.set(palette.slice(src, src + size));
+							palette.set(original.slice(shift), dst);
+							palette.set(original.slice(0, shift), dst + size - shift);
+						}
+					} else if (5 <= opcode && opcode <= 8) {
+						// kf_set, kf_add, kf_sub, kf_tint
+						rfx.keyframeIdx(matrix[0], tick, keyframe);
+						if (keyframe.leftIdx !== -1) {
+							const value = rfx.interpolateChannel(matrix[0], matrix[1], keyframe);
+							const alpha = ((value * 32 / 100) + 0.5) | 0;
+							const blendFn = [rgb15Lerp, rgb15Add, rgb15Sub, rgb15Tint][opcode - 5];
 
-					rfx.keyframeIdx(matrix[0], tick % track.animLength, keyframe);
-					if (keyframe.idx !== -1) {
-						red = rfx.interpolateChannel(matrix[0], redRow, keyframe.idx, keyframe.tick) | 0;
-						green = rfx.interpolateChannel(matrix[0], greenRow, keyframe.idx, keyframe.tick) | 0;
-						blue = rfx.interpolateChannel(matrix[0], blueRow, keyframe.idx, keyframe.tick) | 0;
-					}
-				} else if (opcode === 4) {
-					// kf_rotate
-					rfx.keyframeIdx(matrix[0], tick % track.animLength, keyframe);
-					if (keyframe.idx !== -1) {
-						const value = rfx.interpolateChannel(matrix[0], matrix[1], keyframe.idx, keyframe.tick);
-						const shift = ((value * size / 100) + 0.5) | 0;
-						const original = new Uint32Array(size);
-
-						original.set(palette.slice(src, src + size));
-						palette.set(original.slice(shift), dst);
-						palette.set(original.slice(0, shift), dst + size - shift);
-					}
-				} else if (5 <= opcode && opcode <= 8) {
-					// kf_set, kf_add, kf_sub, kf_tint
-					rfx.keyframeIdx(matrix[0], tick % track.animLength, keyframe);
-					if (keyframe.idx !== -1) {
-						const value = rfx.interpolateChannel(matrix[0], matrix[1], keyframe.idx, keyframe.tick);
-						const alpha = ((value * 32 / 100) + 0.5) | 0;
-
-						const blendFn = [rgb15Lerp, rgb15Add, rgb15Sub, rgb15Tint][opcode - 5];
-
-						if (src >= dst) {
-							// write from left-to-right
-							for (let i = 0; i < size; ++i) {
-								palette[dst + i] = blendFn(palette[src + i], red, green, blue, alpha);
-							}
-						} else {
-							// write from right-to-left
-							for (let i = size - 1; i >= 0; --i) {
-								palette[dst + i] = blendFn(palette[src + i], red, green, blue, alpha);
+							if (src >= dst) {
+								// write from left-to-right
+								for (let i = 0; i < size; ++i) {
+									palette[dst + i] = blendFn(palette[src + i], red, green, blue, alpha);
+								}
+							} else {
+								// write from right-to-left
+								for (let i = size - 1; i >= 0; --i) {
+									palette[dst + i] = blendFn(palette[src + i], red, green, blue, alpha);
+								}
 							}
 						}
-					}
-				} else if (opcode === 9) {
-					// kf_invert
-					rfx.keyframeIdx(matrix[0], tick % track.animLength, keyframe);
-					if (keyframe.idx !== -1) {
-						const value = rfx.interpolateChannel(matrix[0], matrix[1], keyframe.idx, keyframe.tick);
-						const alpha = ((value * 32 / 100) + 0.5) | 0;
+					} else if (opcode === 9) {
+						// kf_invert (exact same as above, but without rgb parameters)
+						rfx.keyframeIdx(matrix[0], tick, keyframe);
+						if (keyframe.leftIdx !== -1) {
+							const value = rfx.interpolateChannel(matrix[0], matrix[1], keyframe);
+							const alpha = ((value * 32 / 100) + 0.5) | 0;
 
-						if (src >= dst) {
-							// write from left-to-right
-							for (let i = 0; i < size; ++i) {
-								palette[dst + i] = rgb15Invert(palette[src + i], alpha);
-							}
-						} else {
-							// write from right-to-left
-							for (let i = size - 1; i >= 0; --i) {
-								palette[dst + i] = rgb15Invert(palette[src + i], alpha);
+							if (src >= dst) {
+								// write from left-to-right
+								for (let i = 0; i < size; ++i) {
+									palette[dst + i] = rgb15Invert(palette[src + i], alpha);
+								}
+							} else {
+								// write from right-to-left
+								for (let i = size - 1; i >= 0; --i) {
+									palette[dst + i] = rgb15Invert(palette[src + i], alpha);
+								}
 							}
 						}
-					}
-				} else if (opcode === 0xa) {
-					// kf_crossfade
-					rfx.keyframeIdx(matrix[0], tick % track.animLength, keyframe);
-					if (keyframe.idx !== -1) {
-						const srcFrom = matrix[1][1 + keyframe.idx];
-						const duration = matrix[0][1 + keyframe.idx];
+					} else if (opcode === 0xa) {
+						// kf_crossfade
+						rfx.keyframeIdx(matrix[0], tick, keyframe);
+						if (keyframe.leftIdx !== -1) {
+							const srcFrom = matrix[1][1 + keyframe.leftIdx];
+							const duration = matrix[0][1 + keyframe.leftIdx];
 
-						let sizeFixed = size;
-						if (palette.length - srcFrom < sizeFixed) sizeFixed = palette.length - srcFrom;
+							let sizeFixed = size;
+							if (palette.length - srcFrom < sizeFixed) sizeFixed = palette.length - srcFrom;
 
-						if (2 + keyframe.idx < matrix[1].length && duration) {
-							const srcTo = matrix[1][2 + keyframe.idx];
-							if (palette.length - srcTo < sizeFixed) sizeFixed = palette.length - srcTo;
+							if (2 + keyframe.rightIdx < matrix[1].length && duration) {
+								const srcTo = matrix[1][2 + keyframe.rightIdx];
+								if (palette.length - srcTo < sizeFixed) sizeFixed = palette.length - srcTo;
 
-							const lerped = new Uint32Array(sizeFixed);
-							for (let i = 0; i < sizeFixed; ++i) {
-								const r = (palette[srcTo + i] >> 3) & 0x1f;
-								const g = (palette[srcTo + i] >> 11) & 0x1f;
-								const b = (palette[srcTo + i] >> 19) & 0x1f;
-								lerped[i] = rgb15Lerp(palette[srcFrom], r, g, b, (keyframe.tick * 32 / duration) | 0);
+								const lerped = new Uint32Array(sizeFixed);
+								for (let i = 0; i < sizeFixed; ++i) {
+									const r = (palette[srcTo + i] >> 3) & 0x1f;
+									const g = (palette[srcTo + i] >> 11) & 0x1f;
+									const b = (palette[srcTo + i] >> 19) & 0x1f;
+									lerped[i] = rgb15Lerp(palette[srcFrom], r, g, b, (keyframe.tick * 32 / duration) | 0);
+								}
+
+								palette.set(lerped, dst);
+							} else {
+								palette.set(palette.slice(src, srcFrom + sizeFixed), dst);
 							}
+						}
+					} else if (opcode === 0xb) {
+						// subtrack
+						for (let x = 1; x < matrix[0].length; ++x) {
+							const thisEffectId = matrix[1][x];
+							if (thisEffectId !== -1 && thisEffectId !== effectId) continue;
 
-							palette.set(lerped, dst);
-						} else {
-							palette.set(palette.slice(srcFrom, srcFrom + sizeFixed), dst);
+							const passive = matrix[2][x];
+							const subtrack = tracks[matrix[4][x]];
+							let baseTick = passive ? globalTick : tick;
+
+							const cycles = matrix[3][x];
+							if (!cycles || baseTick < subtrack.animLength * cycles) {
+								doSubtrack(subtrack, baseTick % subtrack.animLength);
+							}
 						}
 					}
 				}
-			}
+			};
+			doSubtrack(tracks[0], globalTick % tracks[0].animLength);
 		};
 
 		rfx.pafDecorateTrack = track => {
@@ -2346,33 +2360,20 @@
 						graph.height = 1;
 
 						const bitmap = new Uint32Array(animLength);
-						let startTick = matrix[0][1];
-
-						for (let kf = 0; 1 + kf < matrix[0].length - 1; ++kf) {
-							const duration = matrix[0][2 + kf];
-							const endTick = startTick + duration;
-
-							for (let tick = startTick, i = 0; tick < endTick; ++tick, ++i) {
-								let r = rfx.interpolateChannel(matrix[0], redRow, kf, i) | 0;
-								let g = rfx.interpolateChannel(matrix[0], greenRow, kf, i) | 0;
-								let b = rfx.interpolateChannel(matrix[0], blueRow, kf, i) | 0;
+						let keyframe = { leftIdx: -1, rightIdx: -1, tick: 0 };
+						for (let tick = 0; tick < animLength; ++tick) {
+							rfx.keyframeIdx(matrix[0], tick, keyframe);
+							if (keyframe.leftIdx !== -1) {
+								let r = rfx.interpolateChannel(matrix[0], redRow, keyframe) | 0;
+								let g = rfx.interpolateChannel(matrix[0], greenRow, keyframe) | 0;
+								let b = rfx.interpolateChannel(matrix[0], blueRow, keyframe) | 0;
 
 								r = (r << 3) | (r >> 2);
 								g = (g << 3) | (g >> 2);
 								b = (b << 3) | (b >> 2);
 								bitmap[tick] = 0xff000000 | (b << 16) | (g << 8) | r;
 							}
-
-							startTick = endTick;
 						}
-
-						// fill the rest of the graph with the last color
-						const end = matrix[0].length - 1;
-						const lastR = (redRow[end] << 3) | (redRow[end] >> 2);
-						const lastG = (greenRow[end] << 3) | (greenRow[end] >> 2);
-						const lastB = (blueRow[end] << 3) | (blueRow[end] >> 2);
-						const lastColor = 0xff000000 | (lastB << 16) | (lastG << 8) | lastR;
-						bitmap.fill(lastColor, startTick, animLength);
 
 						const ctx = graph.getContext('2d');
 						ctx.putImageData(new ImageData(bufToU8Clamped(bitmap), animLength, 1), 0, 0);
@@ -2406,22 +2407,17 @@
 						graph.height = 100;
 
 						const bitmap = new Uint32Array(animLength * 100);
-						let startTick = matrix[0][1];
-						for (let kf = 0; 1 + kf < matrix[0].length - 1; ++kf) {
-							const duration = matrix[0][2 + kf];
-							const endTick = startTick + duration;
-
-							for (let tick = startTick, i = 0; tick < endTick; ++tick, ++i) {
-								const a = rfx.interpolateChannel(matrix[0], matrix[1], kf, i);
-
+						const keyframe = { leftIdx: -1, rightIdx: -1, tick: 0 };
+						for (let tick = 0; tick < animLength; ++tick) {
+							rfx.keyframeIdx(matrix[0], tick, keyframe);
+							if (keyframe.leftIdx !== -1) {
+								const a = rfx.interpolateChannel(matrix[0], matrix[1], keyframe);
 								const colorA = Math.min(a, 100) / 100 * 127 + 128;
 								const color = 0xff000000 | (colorA << 16) | (colorA << 8) | colorA;
 								for (let y = 100 - (a | 0); y < 100; ++y) {
 									bitmap[y * animLength + tick] = color;
 								}
 							}
-
-							startTick = endTick;
 						}
 
 						const ctx = graph.getContext('2d');
@@ -2438,6 +2434,17 @@
 					for (let x = 1; x < matrix[1].length; ++x) {
 						matrix[1][x] = '0x' + str8(matrix[1][x]);
 					}
+				} else if (opcode === 0xb) {
+					matrix[0][0] = 'subtrack';
+					matrix[1][0] = 'seq';
+					for (let x = 1; x < matrix[1].length; ++x) {
+						// "-1" means "always execute"
+						matrix[1][x] = matrix[1][x] === -1 ? '-1' : '0x' + matrix[1][x].toString(16);
+					}
+
+					matrix[2][0] = 'passive';
+					matrix[3][0] = 'cycles';
+					matrix[4][0] = 'track';
 				} else {
 					rfx.defaultDecorateMatrix(matrix, 'PAF');
 				}
@@ -3232,7 +3239,10 @@
 				const paletteCtx = paletteCanvas.getContext('2d');
 				if (room.palette) {
 					palette.set(room.palette, 0);
-					if (options.paletteAnimations.checked) rfx.pafApply(palette, room.paletteAnimations, tick);
+					if (options.paletteAnimations.checked && room.paletteAnimations.length) {
+						rfx.pafApply(palette, room.paletteAnimations, tick);
+					}
+
 					paletteCtx.putImageData(new ImageData(bufToU8Clamped(palette), 16, 16), 0, 0);
 				} else {
 					palette.fill(0, 0, 256);
@@ -3754,11 +3764,6 @@
 	const ca = (window.ca = createSection('Battle Sprites', section => {
 		const ca = {};
 
-		/* addHTML(section, `<div>BObjMon: ${fsext.bobjmonConfig.length}</div>`);
-		addHTML(section, `<div>BObjPc: ${fsext.bobjpcConfig.length}</div>`);
-		addHTML(section, `<div>BObjUI: ${fsext.bobjuiConfig.length}</div>`);
-		addHTML(section, `<div>BObjMap: ${fsext.bobjmapConfig.length}</div>`);
-
 		const fileOptions = [
 			[0xc0, '/BObjPc/BObjPc.dat', fsext.bobjpcConfig, fsext.bobjpcPlttConfig],
 			[0xc1, '/BObjMon/BObjMon.dat', fsext.bobjmonConfig, fsext.bobjmonPlttConfig],
@@ -3772,33 +3777,174 @@
 		let cellSelect = dropdown([''], 0, () => update());
 		section.appendChild(cellSelect);
 
-		const palette1 = document.createElement('canvas');
-		palette1.width = palette1.height = 16;
-		palette1.style.cssText = 'width: 128px; height: 128px;';
-		section.appendChild(palette1);
-
-		const tilesetCanvas = document.createElement('canvas');
-		section.appendChild(tilesetCanvas);
-
 		const preview = document.createElement('div');
+		preview.style.cssText = 'display: grid; grid-gap: 5px';
 		section.appendChild(preview);
 
-		const update = () => {
-			preview.innerHTML = '';
+		const gfxArea = document.createElement('div');
+		gfxArea.style.cssText = 'grid-row: 1; height: 24px';
+		gfxArea.textContent = '(palettes only; work-in-progress!)';
+		preview.appendChild(gfxArea);
 
-			const [_, path, configArray, plttConfigArray] = fileOptions[fileSelect.value];
+		const paletteArea = document.createElement('div');
+		paletteArea.style.cssText = 'grid-row: 2; display: grid; grid-template-columns: 128px 1fr; grid-gap: 5px';
+		preview.appendChild(paletteArea);
+
+		const paletteBaseArea = document.createElement('div');
+		paletteBaseArea.style.cssText = 'grid-column: 1';
+		paletteArea.appendChild(paletteBaseArea);
+
+		const paletteCanvas = document.createElement('canvas');
+		paletteCanvas.width = paletteCanvas.height = 16;
+		paletteCanvas.style.cssText = 'width: 128px; height: 128px';
+		paletteBaseArea.appendChild(paletteCanvas);
+
+		const paletteCtx = paletteCanvas.getContext('2d');
+
+		const paletteInfo = document.createElement('div');
+		paletteInfo.style.cssText = 'width: 128px; height: 88px;';
+		paletteInfo.textContent = '-----';
+		paletteBaseArea.appendChild(paletteInfo);
+
+		const pafArea = document.createElement('div');
+		pafArea.style.cssText = 'grid-column: 2';
+		paletteArea.appendChild(pafArea);
+
+		let pafTracks = undefined;
+		let playingEffect = undefined;
+		let updatePalette = false;
+		const render = () => {
+			const now = performance.now();
+			const tick = Math.floor((now / 1000) * 60);
+
+			const [_, path, configArray, plttInfoArray] = fileOptions[fileSelect.value];
 			const segments = fsext.battle.get(path);
 			const config = configArray[cellSelect.value];
-			addHTML(preview, `<div><code>${bytes(0, config.byteLength, config)}</code></div>`);
 
-			const seq = lzBis(segments[config.getUint16(0, true)]);
+			const plttInfoIndex = config.getUint16(4, true);
+			const plttInfo = plttInfoArray[plttInfoIndex];
+			const plttIndex = plttInfo.getInt16(0, true);
+			const pafIndex = plttInfo.getInt16(2, true);
+			const pltt = segments[plttIndex];
+			const paf = segments[pafIndex];
+
+			if (playingEffect) {
+				playingEffect.startTick ??= tick;
+				if (tick - playingEffect.startTick >= pafTracks[0].animLength) {
+					playingEffect = undefined;
+				}
+
+				updatePalette = true;
+			}
+
+			if (updatePalette) {
+				const palette = new Uint32Array(256);
+				palette.set(rgb15To32(bufToU16(sliceDataView(pltt, 4, pltt.byteLength))));
+				if (playingEffect) {
+					rfx.pafApply(palette, pafTracks, tick - playingEffect.startTick, playingEffect.id);
+				}
+
+				paletteCtx.putImageData(new ImageData(bufToU8Clamped(palette), 16, 16), 0, 0);
+			}
+
+			updatePalette = false;
+
+			requestAnimationFrame(render);
+		};
+
+		const updateCell = () => {
+			const [_, path, configArray, plttInfoArray] = fileOptions[fileSelect.value];
+			const segments = fsext.battle.get(path);
+			const config = configArray[cellSelect.value];
+
+			playingEffect = undefined;
+			updatePalette = true;
+
+			const plttInfoIndex = config.getUint16(4, true);
+			const plttInfo = plttInfoArray[plttInfoIndex];
+			const plttIndex = plttInfo.getInt16(0, true);
+			const pafIndex = plttInfo.getInt16(2, true);
+			const pltt = segments[plttIndex];
+			const paf = segments[pafIndex];
+
+			paletteInfo.innerHTML = [
+				`Palette 0x${plttInfoIndex.toString(16)}`,
+				`- plttIndex 0x${plttIndex.toString(16)}`,
+				`- pafIndex ${pafIndex === -1 ? '-1' : `0x${pafIndex.toString(16)}`}`,
+				`Size 0x${pltt.getUint32(0, true).toString(16)}`,
+			].join('<br>');
+
+			pafArea.innerHTML = '';
+			if (paf?.byteLength) {
+				pafTracks = rfx.parse(paf);
+
+				const controlRow = document.createElement('div');
+				pafArea.appendChild(controlRow);
+
+				// scan tracks for the "subtrack" command, which requires specific IDs to run
+				const ids = new Set();
+				for (const track of pafTracks) {
+					if (!track) continue;
+					for (const matrix of track.matrices) {
+						const opcode = matrix[0][0] & 0x3f;
+						if (opcode !== 0xb) continue;
+
+						for (let i = 1; i < matrix[1].length; ++i) {
+							ids.add(matrix[1][i]);
+						}
+					}
+				}
+
+				let effectIds, idSelect;
+				if (ids.size) {
+					effectIds = [...ids].sort((a, b) => a - b);
+					const idOptions = effectIds.map(x => x === -1 ? '(any)' : `Effect 0x${x.toString(16)}`);
+					idSelect = dropdown(idOptions, 0, () => {});
+					controlRow.appendChild(idSelect);
+				}
+
+				const play = button('Play Palette Animation', () => {
+					playingEffect = { id: effectIds?.[idSelect.value] ?? -1, startTick: undefined };
+				});
+				controlRow.appendChild(play);
+
+				const table = document.createElement('table');
+				table.className = 'bordered';
+
+				const tracks = rfx.parse(paf); // a copy (not pafTracks) that'll be decorated
+				for (let i = 0; i < tracks.length; ++i) {
+					const tr = document.createElement('tr');
+					table.appendChild(tr);
+
+					addHTML(tr, `<th>[${i}]</th>`);
+
+					const td = document.createElement('td');
+					tr.appendChild(td);
+
+					if (!tracks[i]) {
+						td.innerHTML = '(nothing)';
+						continue;
+					}
+
+					rfx.pafDecorateTrack(tracks[i]);
+					for (const el of rfx.trackToHtml(tracks[i])) {
+						addHTML(td, ' ');
+						td.appendChild(el);
+					}
+				}
+
+				pafArea.appendChild(table);
+			}
+
+
+			/* const seq = lzBis(segments[config.getUint16(0, true)]);
 			const tileset = lzBis(segments[config.getUint16(2, true)]);
 			const plttConfig = plttConfigArray[config.getUint16(4, true)];
 			const pltt1 = rgb15To32(bufToU16(segments[plttConfig.getUint16(0, true)]));
 			const pltt2 = segments[plttConfig.getUint16(2, true)];
 			const hitbox = config.byteLength >= 10 ? segments[config.getUint16(8, true)] : undefined;
 
-			if (pltt2.byteLength) {
+			if (pltt2?.byteLength) {
 				const tracks = rfx.parse(pltt2);
 				const ul = document.createElement('ul');
 				for (let i = 0; i < tracks.length; ++i) {
@@ -3816,6 +3962,7 @@
 			const pltt1Ctx = palette1.getContext('2d');
 			if (pltt1?.byteLength) {
 				const data = new Uint32Array(256);
+				console.log(pltt1);
 				data.set(pltt1);
 				pltt1Ctx.putImageData(new ImageData(bufToU8Clamped(data), 16, 16), 0, 0);
 			} else {
@@ -3841,22 +3988,23 @@
 			const tilesetCtx = tilesetCanvas.getContext('2d');
 			tilesetCtx.putImageData(new ImageData(bufToU8Clamped(tilesetBitmap), 64, 512), 0, 0);
 
-			addHTML(preview, `<div>Sheet1: <code>${bytes(0, sheet1.byteLength, sheet1)}</code></div>`);
+			addHTML(preview, `<div>Sheet1: <code>${bytes(0, sheet1.byteLength, sheet1)}</code></div>`); */
 		};
 
 		const updateFile = () => {
-			const [base, _, config, plttConfig] = fileOptions[fileSelect.value];
+			const [base, _, configs, plttConfigs] = fileOptions[fileSelect.value];
 			const options = [];
-			for (let i = 0; i < config.length; ++i) {
+			for (let i = 0; i < configs.length; ++i) {
 				options.push(`Cell 0x${i.toString(16)}`);
 			}
 
-			const newCellDropdown = dropdown(options, 0, () => update());
+			const newCellDropdown = dropdown(options, 0, () => updateCell());
 			cellSelect.replaceWith(newCellDropdown);
 			cellSelect = newCellDropdown;
-			update();
+			updateCell();
 		};
-		updateFile(); */
+		updateFile();
+		render();
 
 		return ca;
 	}));
