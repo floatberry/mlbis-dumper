@@ -153,7 +153,7 @@ window.initFonts = () => {
 		    [0x90]: '少', [0x91]: '間', [0x92]: '文', [0x93]: '明', [0x94]: '通', [0x95]: '路', [0x96]: '子', [0x97]: '活',
 		    [0x98]: '宝', [0x99]: '石', [0x9A]: '時', [0x9B]: '代', [0x9C]: 'ヂ', [0x9D]: '姫',
 
-			[0xA0]: '症', [0xA1]: '病', [0xA2]: '内', [0xA3]: '倒', [0xA5]: '件',
+			[0xA0]: '症', [0xA1]: '病', [0xA2]: '内', [0xA3]: '倒', [0xA4]: '条', [0xA5]: '件',
 			[0xFB]: '♥', [0xFC]: '♪',
 			[0x101]: '両', [0x102]: '業', [0x103]: '曲', [0x104]: '利', [0x106]: '飲', [0x107]: '運',
 			[0x108]: '央', [0x10A]: '音', [0x10C]: '客', [0x10D]: '究', [0x10E]: '級',
@@ -183,7 +183,7 @@ window.initFonts = () => {
 			[0x1C9]: '以', [0x1CA]: '位', [0x1CB]: '胃', [0x1CC]: '印', [0x1CD]: '加', [0x1CE]: '官', [0x1CF]: '希',
 			[0x1D0]: '器', [0x1D1]: '共', [0x1D3]: '好', [0x1D4]: '告', [0x1D5]: '最',
 			[0x1D8]: '参', [0x1D9]: '史', [0x1DB]: '祝', [0x1DD]: '信',
-			[0x1E7]: '改',
+			[0x1E6]: '夫', [0x1E7]: '改',
 			[0x1E9]: '別', [0x1EB]: '民', [0x1EE]: '令', [0x1EF]: '連',
 			[0x1F0]: '労', [0x1F1]: '愛', [0x1F2]: '案', [0x1F7]: '聞',
 			[0x1F8]: '答', [0x1F9]: '歌', [0x1FA]: '声', [0x1FB]: '絵', [0x1FC]: '画', [0x1FE]: '覚',
@@ -221,7 +221,7 @@ window.initFonts = () => {
 			[0x2F8]: '独', [0x2F9]: '任', [0x2FA]: '能', [0x2FB]: '破', [0x2FC]: '犯', [0x2FE]: '比',
 			[0x300]: '備',
 			[0x308]: '虫', [0x309]: '複', [0x30D]: '報',
-			[0x313]: '夢', [0x314]: '迷', [0x317]: '容',
+			[0x313]: '夢', [0x314]: '迷', [0x316]: '預', [0x317]: '容',
 			[0x31B]: '異', [0x31E]: '系',
 			[0x327]: '並',
 			[0x32B]: '危', [0x32D]: '筋',
@@ -320,7 +320,7 @@ window.initFonts = () => {
 			'/MAI/MMes_yo.dat',
 			'/SAI/SMes_yo.dat',
 			'/BDataMiniGame/',
-			'/EDataSave/',
+			'/EData*/',
 			'Embedded',
 		];
 		let fontFileDropdown = dropdown(fontFileNames, 0, () => updateFontFileSelection());
@@ -449,7 +449,9 @@ window.initFonts = () => {
 		fonts.drawGlyph = (bitmap, bitmapWidth, bitmapHeight, bitmapX, bitmapY, glyphBitmap, glyphWidth, glyphHeight, mainColor, altColor) => {
 			for (let y = 0; y < glyphHeight; ++y) {
 				for (let x = 0; x < glyphWidth; ++x) {
-					const pos = (bitmapY + y) * bitmapWidth + bitmapX + x;
+					const wrappedX = bitmapWidth <= bitmapX + x ? x - bitmapWidth : x;
+					const wrappedY = bitmapWidth <= bitmapX + x ? y + 8 : y;
+					const pos = (bitmapY + wrappedY) * bitmapWidth + bitmapX + wrappedX;
 					const pixel = glyphBitmap[y * glyphWidth + x];
 					if (pixel === 0b00); // clear=0, color=0 => do nothing
 					else if (pixel === 0b01) bitmap[pos] = 0xff0000ff; // clear=0, color=1 => corruption!!1
@@ -461,8 +463,12 @@ window.initFonts = () => {
 
 		const updateFontFileSelection = () => {
 			const findMiniFonts = table => {
-				if (!table.byteLength) return [];
-				const columns = unpackSegmentedFile(table, 0, table);
+				let columns = table;
+				if (table instanceof DataView) {
+					if (!table.byteLength) [];
+					columns = unpackSegmentedFile(table, 0, table);
+				}
+
 				const miniFonts = [];
 				for (let j = 0; j < 30; ++j) {
 					if (!columns[j].byteLength) continue;
@@ -506,16 +512,30 @@ window.initFonts = () => {
 				const miniFonts = findMiniFonts(fs.get('/BDataMiniGame/mfset_MesDat_MiniGame.dat'));
 				if (miniFonts.length) fontSelections.push([undefined, miniFonts]);
 			} else if (fontFileDropdown.value === 8) {
-				const paths = [
-					'mfset_EMesJig.dat',
-					'mfset_EMesOutline.dat',
-					'mfset_EMesPlace.dat',
-					'mfset_EMesSys.dat',
-				];
-				for (const path of paths) {
-					const miniFonts = findMiniFonts(fs.get('/EDataSave/' + path));
-					fontSelections.push([path, miniFonts]); // do NOT check miniFonts.length
-				}
+				if (fsext.emescolosseum) fontSelections.push([
+					'/EDataBC/EMesColosseum.dat',
+					findMiniFonts(fsext.emescolosseum),
+				]);
+				if (fsext.emesmic) fontSelections.push([
+					'/EDataMic/mfset_EMesMic.dat',
+					findMiniFonts(fsext.emesmic),
+				]);
+				fontSelections.push([
+					'/EDataSave/mfset_EMesJig.dat',
+					findMiniFonts(fs.get('/EDataSave/mfset_EMesJig.dat')),
+				]);
+				fontSelections.push([
+					'/EDataSave/mfset_EMesOutline.dat',
+					findMiniFonts(fs.get('/EDataSave/mfset_EMesOutline.dat')),
+				]);
+				fontSelections.push([
+					'/EDataSave/mfset_EMesPlace.dat',
+					findMiniFonts(fs.get('/EDataSave/mfset_EMesPlace.dat')),
+				]);
+				fontSelections.push([
+					'/EDataSave/mfset_EMesSys.dat',
+					findMiniFonts(fs.get('/EDataSave/mfset_EMesSys.dat')),
+				]);
 			} else if (fontFileDropdown.value === 9) {
 				// scan for fonts in code
 				const check = (dat, o) => {
@@ -817,7 +837,8 @@ window.initFonts = () => {
 			};
 
 			const search = table => {
-				const segments = unpackSegmentedFile(table, 0, table);
+				let segments = table;
+				if (table instanceof DataView) segments = unpackSegmentedFile(table, 0, table);
 				searchFont(segments[0]);
 				// searchFont(segments[2]);
 				// searchFont(segments[4]);
@@ -830,6 +851,8 @@ window.initFonts = () => {
 			for (const table of unpackSegmentedFile(fs.get('/MAI/MMes_yo.dat'), 0, fs.get('/MAI/MMes_yo.dat'))) search(table);
 			for (const table of unpackSegmentedFile(fs.get('/SAI/SMes_yo.dat'), 0, fs.get('/SAI/SMes_yo.dat'))) search(table);
 
+			search(fsext.emesmic);
+			search(fsext.emescolosseum);
 			search(fs.get('/BDataMiniGame/mfset_MesDat_MiniGame.dat'));
 			search(fs.get('/EDataSave/mfset_EMesJig.dat'));
 			search(fs.get('/EDataSave/mfset_EMesOutline.dat'));
@@ -1672,6 +1695,8 @@ window.initFonts = () => {
 			['/BData/mfset_WearE.dat', false, false, false],
 			['/BData/mfset_WearN.dat', false, false, false],
 			['/BDataMiniGame/mfset_MesDat_MiniGame.dat', false, true, true],
+			['/EDataBC/EMesColosseum.dat', false, true, true],
+			['/EDataMic/EMesMic.dat', false, true, true],
 			['/EDataSave/mfset_EMesJig.dat', false, true, true],
 			['/EDataSave/mfset_EMesOutline.dat', false, true, true],
 			['/EDataSave/mfset_EMesPlace.dat', false, true, true],
@@ -1715,15 +1740,20 @@ window.initFonts = () => {
 			doubleScale.style.display = renderTextboxes.checked ? 'inline-block' : 'none';
 			smallFont.style.display = renderTextboxes.checked ? 'inline-block' : 'none';
 
-			const [_path, _multipleTables, includesSize, includesFonts] = fileOptions[fileSelect.value];
+			const [path, _multipleTables, includesSize, includesFonts] = fileOptions[fileSelect.value];
 			const table = tableOptions[tableSelect.value]?.[1];
 			tablePreview.innerHTML = '';
 			if (!table) {
-				// possible if this file doesn't have any tables available (but probably impossible in a real MLBIS rom)
+				// possible if this file doesn't exist, like for EMesMic and EMesColosseum in the kiosk demos
+				tablePreview.innerHTML = 'This table is empty or the file doesn\'t exist in this version';
 				return;
 			}
 
-			const columns = unpackSegmentedFile(table, 0, table);
+			let columns;
+			if (path === '/EDataBC/EMesColosseum.dat') columns = fsext.emescolosseum;
+			else if (path === '/EDataMic/EMesMic.dat') columns = fsext.emesmic;
+			else columns = unpackSegmentedFile(table, 0, table);
+
 			const filteredColumns = [];
 			let maxRows = 0;
 			for (let i = includesFonts ? 66 : 0; i < columns.length; ++i) {
@@ -1794,6 +1824,9 @@ window.initFonts = () => {
 							fontList[3] = fontColumns.get(language * 5 + 2); // small replacement
 							fontList[4] = fontColumns.get(language * 5 + 3); // big
 							fontList[5] = fontColumns.get(language * 5 + 4); // big replacement
+							// 6 - 0xb would also come from fontColumns but seem completely unused?
+							fontList[0xc] = unpackedSmallFont; // ?????
+							fontList[0xd] = unpackedSmallFontExt; // ?????
 						}
 
 						const paletteO = paletteSelect.value * 64;

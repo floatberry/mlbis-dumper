@@ -1670,6 +1670,9 @@
 			fsext.blfx = unpackSegmentedFile(fsext.blfx, 0, fsext.blfx);
 			fsext.bofxlib = sliceDataView(ov17, 0x020b8d68 - ovt.overlays[17].ramStart, ov17.byteLength);
 			fsext.bofxlib = unpackSegmentedFile(fsext.bofxlib, 0, fsext.bofxlib);
+
+			fsext.emesmic = unpackSegmentedFile(fs.overlay(125), 0xd690, fs.get('/EDataMic/EMesMic.dat'));
+			fsext.emescolosseum = unpackSegmentedFile(fs.overlay(126), 0x11b94, fs.get('/EDataBC/EMesColosseum.dat'));
 		} else if (headers.gamecode === 'CLJK') {
 			// KO
 			fsext.font = sliceDataView(fs.arm9, 0x43d90, 0x462d8);
@@ -1701,6 +1704,9 @@
 			const ov11Base = ovt.overlays[11].ramStart;
 			fsext.smallFont = sliceDataView(ov11, 0x0206d3cc - ov11Base, 0x0206d3cc + 0x2548 - ov11Base);
 			fsext.smallFontExt = sliceDataView(ov11, 0x0206f914 - ov11Base, 0x0206f914 + 0x892a - ov11Base);
+
+			fsext.emesmic = unpackSegmentedFile(fs.overlay(125), 0xd610, fs.get('/EDataMic/EMesMic.dat'));
+			fsext.emescolosseum = unpackSegmentedFile(fs.overlay(126), 0x11b8c, fs.get('/EDataBC/EMesColosseum.dat'));
 		} else if (headers.gamecode === 'CLJJ') {
 			// JP
 			fsext.font = sliceDataView(fs.arm9, 0x44fa8, 0x48084);
@@ -1732,6 +1738,9 @@
 			const ov11Base = ovt.overlays[11].ramStart;
 			fsext.smallFont = sliceDataView(ov11, 0x020ac84c - ov11Base, 0x020ac84c + 0x2548 - ov11Base);
 			fsext.smallFontExt = sliceDataView(ov11, 0x020aaab8 - ov11Base, 0x020aaab8 + 0x1d94 - ov11Base);
+
+			fsext.emesmic = unpackSegmentedFile(fs.overlay(119), 0xd5b4, fs.get('/EDataMic/EMesMic.dat'));
+			fsext.emescolosseum = unpackSegmentedFile(fs.overlay(120), 0x11b9c, fs.get('/EDataBC/EMesColosseum.dat'));
 		} else if (headers.gamecode === 'CLJP') {
 			// EU
 			fsext.font = sliceDataView(fs.arm9, 0x43d3c, 0x464cc);
@@ -1763,6 +1772,9 @@
 			const ov11Base = ovt.overlays[11].ramStart;
 			fsext.smallFont = sliceDataView(ov11, 0x0206d5ac - ov11Base, 0x0206d5ac + 0x1e46 - ov11Base);
 			fsext.smallFontExt = undefined;
+
+			fsext.emesmic = unpackSegmentedFile(fs.overlay(125), 0xcc84, fs.get('/EDataMic/EMesMic.dat'));
+			fsext.emescolosseum = unpackSegmentedFile(fs.overlay(126), 0x11b94, fs.get('/EDataBC/EMesColosseum.dat'));
 		} else if (headers.gamecode === 'Y6PP') {
 			// EU Demo
 			fsext.font = sliceDataView(fs.arm9, 0x406d0, 0x42e60);
@@ -1794,6 +1806,9 @@
 			const ov11Base = ovt.overlays[11].ramStart;
 			fsext.smallFont = sliceDataView(ov11, 0x0209c43c - ov11Base, 0x0209c43c + 0x1e46 - ov11Base);
 			fsext.smallFontExt = undefined;
+
+			fsext.emesmic = undefined; // the EMesMic.dat file isn't in this version
+			fsext.emescolosseum = undefined; // the EMesColosseum.dat file isn't in this version
 		} else if (headers.gamecode === 'Y6PE') {
 			// NA Demo
 			fsext.font = sliceDataView(fs.arm9, 0x4071c, 0x42cc8);
@@ -1825,6 +1840,9 @@
 			const ov11Base = ovt.overlays[11].ramStart;
 			fsext.smallFont = sliceDataView(ov11, 0x0209c29c - ov11Base, 0x0209c29c + 0x1d6a - ov11Base);
 			fsext.smallFontExt = undefined;
+
+			fsext.emesmic = undefined; // the EMesMic.dat file isn't in this version
+			fsext.emescolosseum = undefined; // the EMesColosseum.dat file isn't in this version
 		} else {
 			addHTML(section, `<b style="color: var(--red);">Unknown gamecode ${headers.gamecode}</b>`);
 		}
@@ -3764,6 +3782,8 @@
 	const ca = (window.ca = createSection('Battle Sprites', section => {
 		const ca = {};
 
+		addHTML(section, '<div style="color:var(--red)"><b>This section is still work-in-progress</b></div>');
+
 		const fileOptions = [
 			[0xc0, '/BObjPc/BObjPc.dat', fsext.bobjpcConfig, fsext.bobjpcPlttConfig],
 			[0xc1, '/BObjMon/BObjMon.dat', fsext.bobjmonConfig, fsext.bobjmonPlttConfig],
@@ -3781,10 +3801,19 @@
 		preview.style.cssText = 'display: grid; grid-gap: 5px';
 		section.appendChild(preview);
 
-		const gfxArea = document.createElement('div');
-		gfxArea.style.cssText = 'grid-row: 1; height: 24px';
-		gfxArea.textContent = '(palettes only; work-in-progress!)';
-		preview.appendChild(gfxArea);
+		const seqArea = document.createElement('div');
+		seqArea.style.cssText = 'grid-row: 1; min-height: 256px; display: grid; grid-template-columns: 256px 1fr; grid-gap: 5px';
+		preview.appendChild(seqArea);
+
+		const seqCanvas = document.createElement('canvas');
+		const seqCtx = seqCanvas.getContext('2d');
+		seqCanvas.width = seqCanvas.height = 256;
+		seqCanvas.style.cssText = 'grid-column: 1; width: 256px; height: 256px';
+		seqArea.appendChild(seqCanvas);
+
+		const seqPreview = document.createElement('div');
+		seqPreview.style.cssText = 'grid-column: 2';
+		seqArea.appendChild(seqPreview);
 
 		const paletteArea = document.createElement('div');
 		paletteArea.style.cssText = 'grid-row: 2; display: grid; grid-template-columns: 128px 1fr; grid-gap: 5px';
@@ -3795,11 +3824,10 @@
 		paletteArea.appendChild(paletteBaseArea);
 
 		const paletteCanvas = document.createElement('canvas');
+		const paletteCtx = paletteCanvas.getContext('2d');
 		paletteCanvas.width = paletteCanvas.height = 16;
 		paletteCanvas.style.cssText = 'width: 128px; height: 128px';
 		paletteBaseArea.appendChild(paletteCanvas);
-
-		const paletteCtx = paletteCanvas.getContext('2d');
 
 		const paletteInfo = document.createElement('div');
 		paletteInfo.style.cssText = 'width: 128px; height: 88px;';
@@ -3810,9 +3838,14 @@
 		pafArea.style.cssText = 'grid-column: 2';
 		paletteArea.appendChild(pafArea);
 
+		let palette = new Uint32Array(256);
 		let pafTracks = undefined;
 		let playingEffect = undefined;
+		let seq;
+		let texture;
+		let previewBitmap = new Uint32Array(256 * 256);
 		let updatePalette = false;
+		let updatePreview = false;
 		const render = () => {
 			const now = performance.now();
 			const tick = Math.floor((now / 1000) * 60);
@@ -3838,7 +3871,7 @@
 			}
 
 			if (updatePalette) {
-				const palette = new Uint32Array(256);
+				palette.fill(0, 0, 256);
 				palette.set(rgb15To32(bufToU16(sliceDataView(pltt, 4, pltt.byteLength))));
 				if (playingEffect) {
 					rfx.pafApply(palette, pafTracks, tick - playingEffect.startTick, playingEffect.id);
@@ -3847,8 +3880,7 @@
 				paletteCtx.putImageData(new ImageData(bufToU8Clamped(palette), 16, 16), 0, 0);
 			}
 
-			updatePalette = false;
-
+			updatePalette = updatePreview = false;
 			requestAnimationFrame(render);
 		};
 
@@ -3858,7 +3890,7 @@
 			const config = configArray[cellSelect.value];
 
 			playingEffect = undefined;
-			updatePalette = true;
+			updatePalette = updatePreview = true;
 
 			const plttInfoIndex = config.getUint16(4, true);
 			const plttInfo = plttInfoArray[plttInfoIndex];
@@ -3936,59 +3968,158 @@
 				pafArea.appendChild(table);
 			}
 
+			let cell;
+			try {
+				cell = lzBis(segments[config.getUint16(0, true)]);
+			} catch (err) {
+				console.warn('Failed to decompress sequence:', err);
+				cell = undefined;
+			}
 
-			/* const seq = lzBis(segments[config.getUint16(0, true)]);
-			const tileset = lzBis(segments[config.getUint16(2, true)]);
-			const plttConfig = plttConfigArray[config.getUint16(4, true)];
-			const pltt1 = rgb15To32(bufToU16(segments[plttConfig.getUint16(0, true)]));
-			const pltt2 = segments[plttConfig.getUint16(2, true)];
-			const hitbox = config.byteLength >= 10 ? segments[config.getUint16(8, true)] : undefined;
+			try {
+				texture = lzBis(segments[config.getUint16(2, true)]);
+			} catch (err) {
+				console.warn('Failed to decompress texture:', err);
+				texture = undefined;
+			}
 
-			if (pltt2?.byteLength) {
-				const tracks = rfx.parse(pltt2);
-				const ul = document.createElement('ul');
-				for (let i = 0; i < tracks.length; ++i) {
-					rfx.defaultDecorateTrack(tracks[i], 'FX');
-					const li = document.createElement('li');
-					for (const el of rfx.trackToHtml(tracks[i])) {
-						li.appendChild(el);
-					}
-					ul.appendChild(li);
+			seqPreview.innerHTML = '';
+			if (cell) {
+				const numTexMaps = cell.getUint8(0);
+				const texMaps = [];
+				for (let i = 0; i < numTexMaps; ++i) {
+					const texMapOffset = 0x14 + i * 8;
+					texMaps.push({
+						data0: cell.getUint8(texMapOffset),
+						texShift: cell.getUint8(texMapOffset + 1),
+						data1: cell.getUint16(texMapOffset + 2, true),
+						texListOffset: cell.getUint32(texMapOffset + 4, true),
+					});
+					addHTML(seqPreview, `<div>texMaps[${i}]: { data0=${texMaps[i].data0}, texShift=${texMaps[i].texShift}, data1=${texMaps[i].data1}, texListOffset=${texMaps[i].texListOffset} }</div>`);
 				}
 
-				preview.appendChild(ul);
-			}
+				const texMapOptions = [];
+				for (let i = 0; i < numTexMaps; ++i) texMapOptions.push(`texMap 0x${i.toString(16)}`);
+				const texMapSelect = dropdown(texMapOptions, 0, () => updateFrame());
+				seqPreview.appendChild(texMapSelect);
 
-			const pltt1Ctx = palette1.getContext('2d');
-			if (pltt1?.byteLength) {
-				const data = new Uint32Array(256);
-				console.log(pltt1);
-				data.set(pltt1);
-				pltt1Ctx.putImageData(new ImageData(bufToU8Clamped(data), 16, 16), 0, 0);
-			} else {
-				pltt1Ctx.clearRect(0, 0, 16, 16);
-			}
+				const numSequences = cell.getUint8(1);
+				const linear = (cell.getUint8(2) >> 3) & 1;
+				addHTML(seqPreview, `<div>${linear ? 'linear' : 'tiled'}</div>`);
+				const allSequencesOffset = cell.getUint32(0x4, true);
+				const allPartsOffset = cell.getUint32(0x8, true);
+				addHTML(seqPreview, `<div>numSequences: ${numSequences}</div>`);
+				addHTML(seqPreview, `<div>allSequencesOffset: ${allSequencesOffset}</div>`);
+				addHTML(seqPreview, `<div>allPartsOffset: ${allPartsOffset}</div>`);
+				window.cell = cell;
 
-			tilesetCanvas.width = 32;
-			tilesetCanvas.height = 512;
-			const tilesetBitmap = new Uint32Array(64 * 512);
-			for (let o = 0, tileY = 0; tileY < 64 && o < tileset.byteLength; ++tileY) {
-				for (let tileX = 0; tileX < 4 && o < tileset.byteLength; ++tileX) {
-					for (let y = 0; y < 8; ++y) {
-						for (let x = 0; x < 8; x += 2) {
-							const pos = (tileY * 8 + y) * 64 + tileX * 8 + x;
-							const composite = tileset[o++];
-							if (composite & 0xf) tilesetBitmap[pos] = pltt1[composite & 0xf];
-							if (composite >> 4) tilesetBitmap[pos ^ 1] = pltt1[composite >> 4];
+				const seqOptions = [];
+				for (let i = 0; i < numSequences; ++i) seqOptions.push(`Seq 0x${i.toString(16)}`);
+				const seqSelect = dropdown(seqOptions, 0, () => updateSeq());
+				seqPreview.appendChild(seqSelect);
+
+				const seqInfo = document.createElement('div');
+				seqPreview.appendChild(seqInfo);
+
+				let updateFrame;
+				const updateSeq = () => {
+					seqInfo.innerHTML = '';
+
+					const seqOffset = allSequencesOffset + seqSelect.value * 8;
+					const frameListOffset = cell.getUint32(seqOffset, true);
+					const numFrames = cell.getUint32(seqOffset + 4, true);
+					addHTML(seqInfo, `Frames: ${numFrames}`);
+
+					const frameOptions = [];
+					for (let i = 0; i < numFrames; ++i) frameOptions.push(`Frame ${i}`);
+					const frameSelect = dropdown(frameOptions, 0, () => updateFrame());
+					seqInfo.appendChild(frameSelect);
+
+					const frameInfo = document.createElement('div');
+					seqInfo.appendChild(frameInfo);
+
+					updateFrame = () => {
+						frameInfo.innerHTML = '';
+
+						const frameOffset = frameListOffset + frameSelect.value * 8;
+						const partConfigListIndex = cell.getUint16(frameOffset, true);
+						const numParts = cell.getUint8(frameOffset + 3);
+						const frameTimer = cell.getUint16(frameOffset + 4, true);
+						const frameAffineOffset = cell.getUint16(frameOffset + 6, true);
+						addHTML(frameInfo, `<div>${numParts} parts:</div>`);
+
+						const palette = rgb15To32(bufToU16(sliceDataView(pltt, 4, pltt.byteLength)));
+						for (let i = 0; i < numParts; ++i) {
+							const partConfigOffset = allPartsOffset + (partConfigListIndex + i) * 8;
+							const texOffset = cell.getUint16(texMaps[texMapSelect.value].texListOffset + (partConfigListIndex + i) * 2, true) << (texMaps[texMapSelect.value].texShift);
+
+							const config = cell.getUint32(partConfigOffset, true);
+							const color256 = (config >> 5) & 1;
+							const objShape = (config >> 6) & 3;
+							const objSize = (config >> 10) & 3;
+							const palRow = (config >> 14) & 0xf;
+
+							const frameCanvas = document.createElement('canvas');
+							const frameCtx = frameCanvas.getContext('2d');
+							frameInfo.appendChild(frameCanvas);
+
+							const width  = [8, 16, 32, 64,  16, 32, 32, 64,  8,  8,  16, 32][objShape * 4 + objSize];
+							const height = [8, 16, 32, 64,  8,  8,  16, 32,  16, 32, 32, 64][objShape * 4 + objSize];
+							addHTML(frameInfo, `<div>[${i}] ${color256}, ${objShape}, ${objSize}, ${texOffset}/${texture.byteLength}</div>`);
+							frameCanvas.width = width;
+							frameCanvas.height = height;
+							frameCanvas.style.cssText = `width: ${width * 4}px; height: ${height * 4}px`;
+
+							const bitmap = new Uint32Array(width * height);
+							let o = 4 + texOffset;
+							if (linear) {
+								if (color256) {
+									for (let y = 0; y < height; ++y) {
+										for (let x = 0; x < width && o < texture.byteLength; ++x) {
+											bitmap[y * width + x] = palette[(palRow << 4) | (texture.getUint8(o++))];
+										}
+									}
+								} else {
+									for (let y = 0; y < height; ++y) {
+										for (let x = 0; x < width && o < texture.byteLength; x += 2) {
+											const composite = texture.getUint8(o++);
+											const pos = y * width + x;
+											bitmap[pos] = palette[(palRow << 4) | (composite & 0xf)];
+											bitmap[pos ^ 1] = palette[(palRow << 4) | (composite >> 4)];
+										}
+									}
+								}
+							} else {
+								// tiled
+								for (let tileY = 0; tileY * 8 < height; ++tileY) {
+									for (let tileX = 0; tileX * 8 < width; ++tileX) {
+										if (color256) {
+											for (let y = 0; y < 8; ++y) {
+												for (let x = 0; x < 8; ++x) {
+													bitmap[(tileY * 8 + y) * width + tileX * 8 + x] = palette[(palRow << 4) | (texture.getUint8(o++))];
+												}
+											}
+										} else {
+											for (let y = 0; y < 8; ++y) {
+												for (let x = 0; x < 8; x += 2) {
+													const composite = texture.getUint8(o++);
+													const pos = (tileY * 8 + y) * width + tileX * 8 + x;
+													bitmap[pos] = palette[(palRow << 4) | (composite & 0xf)];
+													bitmap[pos ^ 1] = palette[(palRow << 4) | (composite >> 4)];
+												}
+											}
+										}
+									}
+								}
+							}
+
+							frameCtx.putImageData(new ImageData(bufToU8Clamped(bitmap), width, height), 0, 0);
 						}
-					}
-				}
+					};
+					updateFrame();
+				};
+				updateSeq();
 			}
-
-			const tilesetCtx = tilesetCanvas.getContext('2d');
-			tilesetCtx.putImageData(new ImageData(bufToU8Clamped(tilesetBitmap), 64, 512), 0, 0);
-
-			addHTML(preview, `<div>Sheet1: <code>${bytes(0, sheet1.byteLength, sheet1)}</code></div>`); */
 		};
 
 		const updateFile = () => {
