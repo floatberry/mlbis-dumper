@@ -402,6 +402,24 @@
 	// | Misc                                                                                                          |
 	// +---------------------------------------------------------------------------------------------------------------+
 
+	const unpackArchive = (window.unpackArchive = (fileDat, headerDat = fileDat) => {
+		if (headerDat.byteLength < 4) return [];
+
+		const tailOffset = headerDat.getUint32(0, true);
+		const arcFiles = [];
+		for (let o = 4; o + 4 < tailOffset; o += 4) {
+			const start = headerDat.getUint32(o, true);
+			const end = headerDat.getUint32(o + 4, true);
+			arcFiles.push(sliceDataView(fileDat, start, end));
+		}
+
+		// MLBIS NitroFS files get padded to 0x200-byte-boundaries 
+
+		return arcFiles;
+	});
+
+	// DO NOT USE THIS FUNCTION
+	// it only exists for backwards compatibility with older scripts, like for custom battles
 	const unpackSegmentedFile = (window.unpackSegmentedFile = (headerDat, headerOffset, fileDat) => {
 		if (headerDat.byteLength <= headerOffset) return [];
 
@@ -473,7 +491,7 @@
 		return segments;
 	});
 
-	const sliceDataView = (window.sliceDataView = (dat, start, end) =>
+	const sliceDataView = (window.sliceDataView = (dat, start, end = dat.byteLength) =>
 		new DataView(dat.buffer, dat.byteOffset + start, end - start));
 	const bufToU8 = (window.bufToU8 = (buf, off = buf.byteOffset, len = buf.byteLength) =>
 		new Uint8Array(buf.buffer, off, len));
@@ -1600,10 +1618,10 @@
 				if (i < numHeaders) {
 					// segment table is stored inside the overlay
 					const tableOffset = dat.getUint32(headersAddr - ov.ramStart + i * 4, true);
-					segments = unpackSegmentedFile(dat, tableOffset - ov.ramStart, fs.get(path));
+					segments = unpackArchive(fs.get(path), sliceDataView(dat, tableOffset - ov.ramStart));
 				} else {
 					// segment table is stored inside the file
-					segments = unpackSegmentedFile(fs.get(path), 0, fs.get(path));
+					segments = unpackArchive(fs.get(path));
 				}
 
 				fsext.battle.set(i, segments);
@@ -1623,22 +1641,22 @@
 			fsext.attackItems = fixedSegments(0x02052a68 - 0x02004000, 0x02052d08 - 0x02004000, 0x18, fs.arm9);
 			fsext.wearItems = fixedSegments(0x02053b30 - 0x02004000, 0x02054b50 - 0x02004000, 0x20, fs.arm9);
 
-			fsext.fevent = unpackSegmentedFile(fs.overlay(3), 0xc8ac, fs.get('/FEvent/FEvent.dat'));
-			fsext.fmapdata = unpackSegmentedFile(fs.overlay(3), 0x11310, fs.get('/FMap/FMapData.dat'));
-			fsext.fobj = unpackSegmentedFile(fs.overlay(3), 0xe8a0, fs.get('/FObj/FObj.dat'));
+			fsext.fevent = unpackArchive(fs.get('/FEvent/FEvent.dat'), sliceDataView(fs.overlay(3), 0xc8ac));
+			fsext.fmapdata = unpackArchive(fs.get('/FMap/FMapData.dat'), sliceDataView(fs.overlay(3), 0x11310));
+			fsext.fobj = unpackArchive(fs.get('/FObj/FObj.dat'), sliceDataView(fs.overlay(3), 0xe8a0));
+			fsext.fpaf = unpackArchive(fs.get('/FPaf/FPaf.dat'), sliceDataView(fs.overlay(3), 0xb8a0));
 			// fsext.fobjmon = unpackSegmentedFile(fs.overlay(3), 0xba3c);
 			// fsext.fobjpc = unpackSegmentedFile(fs.overlay(3), 0xbdb0);
-			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0xb8a0, fs.get('/FPaf/FPaf.dat'));
 
 			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0x18e84, 0x19fd0));
 			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0x19fd0, 0x1d504));
 			fsext.fmapmetadata = fixedSegments(0x98a0, 0x98a0 + 12 * 0x2a9, 12, fs.overlay(3));
 			fsext.fobjPalettes = fixedSegments(0x150c8, 0x15854, 4, fs.overlay(3));
 
-			fsext.fdfxpal = unpackSegmentedFile(fs.overlay(4), 0x4a82c, fs.get('/FRfx/FDfxPal.dat'));
-			fsext.fdfxtex = unpackSegmentedFile(fs.overlay(4), 0x4a628, fs.get('/FRfx/FDfxTex.dat'));
-			fsext.fofxpal = unpackSegmentedFile(fs.overlay(4), 0x4a4fc, fs.get('/FRfx/FOfxPal.dat'));
-			fsext.fofxtex = unpackSegmentedFile(fs.overlay(4), 0x4a3d0, fs.get('/FRfx/FOfxTex.dat'));
+			fsext.fdfxpal = unpackArchive(fs.get('/FRfx/FDfxPal.dat'), sliceDataView(fs.overlay(4), 0x4a82c));
+			fsext.fdfxtex = unpackArchive(fs.get('/FRfx/FDfxTex.dat'), sliceDataView(fs.overlay(4), 0x4a628));
+			fsext.fofxpal = unpackArchive(fs.get('/FRfx/FOfxPal.dat'), sliceDataView(fs.overlay(4), 0x4a4fc));
+			fsext.fofxtex = unpackArchive(fs.get('/FRfx/FOfxTex.dat'), sliceDataView(fs.overlay(4), 0x4a3d0));
 
 			const ov11 = fs.overlay(11);
 			const ov11Base = ovt.overlays[11].ramStart;
@@ -1664,15 +1682,12 @@
 			fillBattle(ovt.overlays[14], 0x0209caa4, 39, 0x0209c914, 20);
 
 			const ov17 = fs.overlay(17);
-			fsext.bdfxlib = sliceDataView(ov17, 0x020bbf30 - ovt.overlays[17].ramStart, ov17.byteLength);
-			fsext.bdfxlib = unpackSegmentedFile(fsext.bdfxlib, 0, fsext.bdfxlib);
-			fsext.blfx = sliceDataView(ov17, 0x020b8978 - ovt.overlays[17].ramStart, ov17.byteLength);
-			fsext.blfx = unpackSegmentedFile(fsext.blfx, 0, fsext.blfx);
-			fsext.bofxlib = sliceDataView(ov17, 0x020b8d68 - ovt.overlays[17].ramStart, ov17.byteLength);
-			fsext.bofxlib = unpackSegmentedFile(fsext.bofxlib, 0, fsext.bofxlib);
+			fsext.bdfxlib = unpackArchive(sliceDataView(ov17, 0x020bbf30 - ovt.overlays[17].ramStart));
+			fsext.blfx = unpackArchive(sliceDataView(ov17, 0x020b8978 - ovt.overlays[17].ramStart));
+			fsext.bofxlib = unpackArchive(sliceDataView(ov17, 0x020b8d68 - ovt.overlays[17].ramStart));
 
-			fsext.emesmic = unpackSegmentedFile(fs.overlay(125), 0xd690, fs.get('/EDataMic/EMesMic.dat'));
-			fsext.emescolosseum = unpackSegmentedFile(fs.overlay(126), 0x11b94, fs.get('/EDataBC/EMesColosseum.dat'));
+			fsext.emesmic = unpackArchive(fs.get('/EDataMic/EMesMic.dat'), sliceDataView(fs.overlay(125), 0xd690));
+			fsext.emescolosseum = unpackArchive(fs.get('/EDataBC/EMesColosseum.dat'), sliceDataView(fs.overlay(126), 0x11b94));
 		} else if (headers.gamecode === 'CLJK') {
 			// KO
 			fsext.font = sliceDataView(fs.arm9, 0x43d90, 0x462d8);
@@ -1690,12 +1705,12 @@
 			fsext.baiCommands = fixedSegments(0x13478, 0x156b8, 16, fs.overlay(12));
 			fsext.monsters = fixedSegments(0x17098, 0x1846c, 36, fs.overlay(11));
 
-			fsext.fevent = unpackSegmentedFile(fs.overlay(3), 0xc8ac, fs.get('/FEvent/FEvent.dat'));
-			fsext.fmapdata = unpackSegmentedFile(fs.overlay(3), 0x11310, fs.get('/FMap/FMapData.dat'));
-			fsext.fobj = unpackSegmentedFile(fs.overlay(3), 0xe8a0, fs.get('/FObj/FObj.dat'));
+			fsext.fevent = unpackArchive(fs.get('/FEvent/FEvent.dat'), sliceDataView(fs.overlay(3), 0xc8ac));
+			fsext.fmapdata = unpackArchive(fs.get('/FMap/FMapData.dat'), sliceDataView(fs.overlay(3), 0x11310));
+			fsext.fobj = unpackArchive(fs.get('/FObj/FObj.dat'), sliceDataView(fs.overlay(3), 0xe8a0));
 			// fsext.fobjmon = varLengthSegments(0xba3c, fs.overlay(3));
 			// fsext.fobjpc = varLengthSegments(0xbdb0, fs.overlay(3));
-			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0xb8a0, fs.get('/FPaf/FPaf.dat'));
+			fsext.fpaf = unpackArchive(fs.get('/FPaf/FPaf.dat'), sliceDataView(fs.overlay(3), 0xb8a0));
 			fsext.fmapmetadata = fixedSegments(0x98a0, 0x98a0 + 12 * 0x2a9, 12, fs.overlay(3));
 			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0x18e84, 0x19fd0));
 			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0x19fd0, 0x1d504));
@@ -1705,8 +1720,8 @@
 			fsext.smallFont = sliceDataView(ov11, 0x0206d3cc - ov11Base, 0x0206d3cc + 0x2548 - ov11Base);
 			fsext.smallFontExt = sliceDataView(ov11, 0x0206f914 - ov11Base, 0x0206f914 + 0x892a - ov11Base);
 
-			fsext.emesmic = unpackSegmentedFile(fs.overlay(125), 0xd610, fs.get('/EDataMic/EMesMic.dat'));
-			fsext.emescolosseum = unpackSegmentedFile(fs.overlay(126), 0x11b8c, fs.get('/EDataBC/EMesColosseum.dat'));
+			fsext.emesmic = unpackArchive(fs.get('/EDataMic/EMesMic.dat'), sliceDataView(fs.overlay(125), 0xd610));
+			fsext.emescolosseum = unpackArchive(fs.get('/EDataBC/EMesColosseum.dat'), sliceDataView(fs.overlay(126), 0x11b8c));
 		} else if (headers.gamecode === 'CLJJ') {
 			// JP
 			fsext.font = sliceDataView(fs.arm9, 0x44fa8, 0x48084);
@@ -1724,12 +1739,12 @@
 			fsext.baiCommands = fixedSegments(0x41bc4, 0x43df0, 16, fs.overlay(11));
 			fsext.monsters = fixedSegments(0x52cd4, 0x540a8, 36, fs.overlay(11));
 
-			fsext.fevent = unpackSegmentedFile(fs.overlay(3), 0xcb18, fs.get('/FEvent/FEvent.dat'));
-			fsext.fmapdata = unpackSegmentedFile(fs.overlay(3), 0x11544, fs.get('/FMap/FMapData.dat'));
-			fsext.fobj = unpackSegmentedFile(fs.overlay(3), 0xeb0c, fs.get('/FObj/FObj.dat'));
+			fsext.fevent = unpackArchive(fs.get('/FEvent/FEvent.dat'), sliceDataView(fs.overlay(3), 0xcb18));
+			fsext.fmapdata = unpackArchive(fs.get('/FMap/FMapData.dat'), sliceDataView(fs.overlay(3), 0x11544));
+			fsext.fobj = unpackArchive(fs.get('/FObj/FObj.dat'), sliceDataView(fs.overlay(3), 0xeb0c));
 			// fsext.fobjmon = varLengthSegments(0xbca8, fs.overlay(3));
 			// fsext.fobjpc = varLengthSegments(0xc01c, fs.overlay(3));
-			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0xbb0c, fs.get('/FPaf/FPaf.dat'));
+			fsext.fpaf = unpackArchive(fs.get('/FPaf/FPaf.dat'), sliceDataView(fs.overlay(3), 0xbb0c));
 			fsext.fmapmetadata = fixedSegments(0x9b00, 0x9b00 + 12 * 0x2a9, 12, fs.overlay(3));
 			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0x19710, 0x1a85c));
 			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0x1a85c, 0x1dd90));
@@ -1739,8 +1754,8 @@
 			fsext.smallFont = sliceDataView(ov11, 0x020ac84c - ov11Base, 0x020ac84c + 0x2548 - ov11Base);
 			fsext.smallFontExt = sliceDataView(ov11, 0x020aaab8 - ov11Base, 0x020aaab8 + 0x1d94 - ov11Base);
 
-			fsext.emesmic = unpackSegmentedFile(fs.overlay(119), 0xd5b4, fs.get('/EDataMic/EMesMic.dat'));
-			fsext.emescolosseum = unpackSegmentedFile(fs.overlay(120), 0x11b9c, fs.get('/EDataBC/EMesColosseum.dat'));
+			fsext.emesmic = unpackArchive(fs.get('/EDataMic/EMesMic.dat'), sliceDataView(fs.overlay(119), 0xd5b4));
+			fsext.emescolosseum = unpackArchive(fs.get('/EDataBC/EMesColosseum.dat'), sliceDataView(fs.overlay(120), 0x11b9c));
 		} else if (headers.gamecode === 'CLJP') {
 			// EU
 			fsext.font = sliceDataView(fs.arm9, 0x43d3c, 0x464cc);
@@ -1758,12 +1773,12 @@
 			fsext.baiCommands = fixedSegments(0x13478, 0x156b8, 16, fs.overlay(12));
 			fsext.monsters = fixedSegments(0xe074, 0xf448, 36, fs.overlay(11));
 
-			fsext.fevent = unpackSegmentedFile(fs.overlay(3), 0xc8ac, fs.get('/FEvent/FEvent.dat'));
-			fsext.fmapdata = unpackSegmentedFile(fs.overlay(3), 0x11310, fs.get('/FMap/FMapData.dat'));
-			fsext.fobj = unpackSegmentedFile(fs.overlay(3), 0xe8a0, fs.get('/FObj/FObj.dat'));
+			fsext.fevent = unpackArchive(fs.get('/FEvent/FEvent.dat'), sliceDataView(fs.overlay(3), 0xc8ac));
+			fsext.fmapdata = unpackArchive(fs.get('/FMap/FMapData.dat'), sliceDataView(fs.overlay(3), 0x11310));
+			fsext.fobj = unpackArchive(fs.get('/FObj/FObj.dat'), sliceDataView(fs.overlay(3), 0xe8a0));
 			// fsext.fobjmon = varLengthSegments(0xba3c, fs.overlay(3));
 			// fsext.fobjpc = varLengthSegments(0xbdb0, fs.overlay(3));
-			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0xb8a0, fs.get('/FPaf/FPaf.dat'));
+			fsext.fpaf = unpackArchive(fs.get('/FPaf/FPaf.dat'), sliceDataView(fs.overlay(3), 0xb8a0));
 			fsext.fmapmetadata = fixedSegments(0x98a0, 0x98a0 + 12 * 0x2a9, 12, fs.overlay(3));
 			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0x18e84, 0x19fd0));
 			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0x19fd0, 0x1d504));
@@ -1773,8 +1788,8 @@
 			fsext.smallFont = sliceDataView(ov11, 0x0206d5ac - ov11Base, 0x0206d5ac + 0x1e46 - ov11Base);
 			fsext.smallFontExt = undefined;
 
-			fsext.emesmic = unpackSegmentedFile(fs.overlay(125), 0xcc84, fs.get('/EDataMic/EMesMic.dat'));
-			fsext.emescolosseum = unpackSegmentedFile(fs.overlay(126), 0x11b94, fs.get('/EDataBC/EMesColosseum.dat'));
+			fsext.emesmic = unpackArchive(fs.get('/EDataMic/EMesMic.dat'), sliceDataView(fs.overlay(125), 0xcc84));
+			fsext.emescolosseum = unpackArchive(fs.get('/EDataBC/EMesColosseum.dat'), sliceDataView(fs.overlay(126), 0x11b94));
 		} else if (headers.gamecode === 'Y6PP') {
 			// EU Demo
 			fsext.font = sliceDataView(fs.arm9, 0x406d0, 0x42e60);
@@ -1792,12 +1807,12 @@
 			fsext.baiCommands = fixedSegments(0x3a98c, 0x3cbbc, 16, fs.overlay(11));
 			fsext.monsters = fixedSegments(0x478cc, 0x48c94, 36, fs.overlay(11));
 
-			fsext.fevent = unpackSegmentedFile(fs.overlay(3), 0x94c8, fs.get('/FEvent/FEvent.dat'));
-			fsext.fmapdata = unpackSegmentedFile(fs.overlay(3), 0x9a3c, fs.get('/FMap/FMapData.dat'));
-			fsext.fobj = unpackSegmentedFile(fs.overlay(3), 0x9cb0, fs.get('/FObj/FObj.dat'));
+			fsext.fevent = unpackArchive(fs.get('/FEvent/FEvent.dat'), sliceDataView(fs.overlay(3), 0x94c8));
+			fsext.fmapdata = unpackArchive(fs.get('/FMap/FMapData.dat'), sliceDataView(fs.overlay(3), 0x9a3c));
+			fsext.fobj = unpackArchive(fs.get('/FObj/FObj.dat'), sliceDataView(fs.overlay(3), 0x9cb0));
 			// fsext.fobjmon = varLengthSegments(0x945c, fs.overlay(3));
 			// fsext.fobjpc = varLengthSegments(0x97f8, fs.overlay(3));
-			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0x965c, fs.get('/FPaf/FPaf.dat'));
+			fsext.fpaf = unpackArchive(fs.get('/FPaf/FPaf.dat'), sliceDataView(fs.overlay(3), 0x965c));
 			fsext.fmapmetadata = fixedSegments(0x92bc, 0x92bc + 12 * 0x21, 12, fs.overlay(3));
 			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0xe220, 0xe318));
 			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0xe498, 0xe72c));
@@ -1826,12 +1841,12 @@
 			fsext.baiCommands = fixedSegments(0x3a98c, 0x3cbbc, 16, fs.overlay(11));
 			fsext.monsters = fixedSegments(0x4780c, 0x48be0, 36, fs.overlay(11));
 
-			fsext.fevent = unpackSegmentedFile(fs.overlay(3), 0x94c8, fs.get('/FEvent/FEvent.dat'));
-			fsext.fmapdata = unpackSegmentedFile(fs.overlay(3), 0x9a3c, fs.get('/FMap/FMapData.dat'));
-			fsext.fobj = unpackSegmentedFile(fs.overlay(3), 0x9cb0, fs.get('/FObj/FObj.dat'));
+			fsext.fevent = unpackArchive(fs.get('/FEvent/FEvent.dat'), sliceDataView(fs.overlay(3), 0x94c8));
+			fsext.fmapdata = unpackArchive(fs.get('/FMap/FMapData.dat'), sliceDataView(fs.overlay(3), 0x9a3c));
+			fsext.fobj = unpackArchive(fs.get('/FObj/FObj.dat'), sliceDataView(fs.overlay(3), 0x9cb0));
 			// fsext.fobjmon = varLengthSegments(0x945c, fs.overlay(3));
 			// fsext.fobjpc = varLengthSegments(0x97f8, fs.overlay(3));
-			fsext.fpaf = unpackSegmentedFile(fs.overlay(3), 0x965c, fs.get('/FPaf/FPaf.dat'));
+			fsext.fpaf = unpackArchive(fs.get('/FPaf/FPaf.dat'), sliceDataView(fs.overlay(3), 0x965c));
 			fsext.fmapmetadata = fixedSegments(0x92bc, 0x92bc + 12 * 0x21, 12, fs.overlay(3));
 			fsext.fieldAnimeIndices = bufToS32(sliceDataView(fs.overlay(3), 0xe164, 0xe25c));
 			fsext.fieldRoomIndices = bufToS32(sliceDataView(fs.overlay(3), 0xe3dc, 0xe670));
@@ -1882,7 +1897,7 @@
 
 			const nameIdx = itm.info(id).getUint16(0, true);
 
-			const segments = unpackSegmentedFile(container, 0, container);
+			const segments = unpackArchive(container);
 			if (segments[0].byteLength) {
 				const [charMap, altCharMap] = fonts.pickCharMaps(0);
 				return textboxes.stringifySimple(unpackSegmented32(segments[0])[nameIdx], charMap, altCharMap);
@@ -2914,7 +2929,7 @@
 	const battle = (window.battle = createSection('Battle Maps', section => {
 		const battle = {};
 
-		const bmap = (battle.bmap = unpackSegmentedFile(fs.get('/BMap/BMap.dat'), 0, fs.get('/BMap/BMap.dat')));
+		const bmap = (battle.bmap = unpackArchive(fs.get('/BMap/BMap.dat')));
 
 		const bmaps = (battle.bmaps = []);
 		for (let i = 0; i < bmap.length; i += 8) {
@@ -3588,8 +3603,7 @@
 	const menu = (window.menu = createSection('Menu Maps', section => {
 		const menu = {};
 
-		const menuFile = fs.get('/MMap/MMap.dat');
-		const maps = (menu.maps = unpackSegmentedFile(menuFile, 0, menuFile));
+		const maps = (menu.maps = unpackArchive(fs.get('/MMap/MMap.dat')));
 
 		const tilesetOptions = [];
 		const tilemapOptions = [];
@@ -4148,8 +4162,7 @@
 		const monsters = {};
 
 		// basically a rip straight from Yoshi Magic
-		const monNFile = fs.get('/BData/mfset_MonN.dat');
-		const monsterNameTable = unpackSegmentedFile(monNFile, 0, monNFile).map(buf => unpackSegmented32(buf));
+		const monsterNameTable = unpackArchive(fs.get('/BData/mfset_MonN.dat')).map(buf => unpackSegmented32(buf));
 
 		const table = document.createElement('table');
 		table.className = 'bordered';
@@ -4222,10 +4235,7 @@
 			{
 				// BDfxGAll.dat also uses battle file idx 37, same as BDfxAll
 				label: 'BDfxGAll.dat',
-				segments: (() => {
-					const f = fs.get('/BRfx/BDfxGAll.dat');
-					return f && unpackSegmentedFile(f, 0, f);
-				})(),
+				segments: unpackArchive(fs.get('/BRfx/BDfxGAll.dat')),
 				ns: 'DFX',
 			},
 			{ label: 'BOfxAll.dat', segments: fsext.battle.get('/BRfx/BOfxAll.dat'), ns: 'OFX' },
@@ -4309,13 +4319,13 @@
 			{ label: 'FOfx', pals: fsext.fofxpal, texs: fsext.fofxtex },
 			{
 				label: 'MDfx',
-				pals: unpackSegmentedFile(fs.get('/MRfx/MDfxPal.dat'), 0, fs.get('/MRfx/MDfxPal.dat')),
-				texs: unpackSegmentedFile(fs.get('/MRfx/MDfxTex.dat'), 0, fs.get('/MRfx/MDfxTex.dat')),
+				pals: unpackArchive(fs.get('/MRfx/MDfxPal.dat')),
+				texs: unpackArchive(fs.get('/MRfx/MDfxTex.dat')),
 			},
 			{
 				label: 'MOfx',
-				pals: unpackSegmentedFile(fs.get('/MRfx/MOfxPal.dat'), 0, fs.get('/MRfx/MOfxPal.dat')),
-				texs: unpackSegmentedFile(fs.get('/MRfx/MOfxTex.dat'), 0, fs.get('/MRfx/MOfxTex.dat')),
+				pals: unpackArchive(fs.get('/MRfx/MOfxPal.dat')),
+				texs: unpackArchive(fs.get('/MRfx/MOfxTex.dat')),
 			},
 		];
 		const fileSelect = dropdown(
@@ -7322,7 +7332,7 @@
 		\ndownload(name, dat, mime = 'application/octet-stream') %c \
 		\n\nCompression/Packing functions: \
 		\n%cblz(indat) \nblzCompress(indat, minimumSize?) \nlzBis(indat) \nlzBisCompress(indat, blockSize = 512) \
-		\nzipStore(files) \nunpackSegmentedFile(headerDat, offset, fileDat) \nunpackSegmented32(dat) \
+		\nzipStore(files) \nunpackArchive(fileDat, headerDat?) \nunpackSegmented32(dat) \
 		\nunpackSegmented16(dat) %c \
 		\n\nView functions: \
 		\n%csliceDataView(dat, start, end) \nbufToU8(buf) \nbufToU8Clamped(buf) \nbufToU16(buf) \nbufToS16(buf) \

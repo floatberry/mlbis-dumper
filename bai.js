@@ -1603,7 +1603,7 @@ window.initBai = () => {
 				else if (path.includes('_scn_')) type = 'scn';
 
 				const segments = fsext.battle.get(path);
-				for (let i = 0; i < segments.length - 1; ++i) {
+				for (let i = 0; i < segments.length; ++i) {
 					const script = scriptSpace + i;
 					const decomp = bai.decompiler.first(segments[i]);
 					bai.decompiler.findStaticReferences(decomp);

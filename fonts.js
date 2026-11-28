@@ -465,8 +465,8 @@ window.initFonts = () => {
 			const findMiniFonts = table => {
 				let columns = table;
 				if (table instanceof DataView) {
-					if (!table.byteLength) [];
-					columns = unpackSegmentedFile(table, 0, table);
+					if (!table.byteLength) return [];
+					columns = unpackArchive(table);
 				}
 
 				const miniFonts = [];
@@ -481,8 +481,7 @@ window.initFonts = () => {
 			fontSelections = [];
 			if (fontFileDropdown.value === 0) {
 				// /Font/StatFontSet.dat
-				const f = fs.get('/Font/StatFontSet.dat');
-				const segments = unpackSegmentedFile(f, 0, f);
+				const segments = unpackArchive(fs.get('/Font/StatFontSet.dat'));
 				// [-1] is just file padding
 				for (let i = 0; i < segments.length - 1; ++i) {
 					if (segments[i].byteLength) fontSelections.push([String(i), [[undefined, segments[i]]]]);
@@ -502,8 +501,7 @@ window.initFonts = () => {
 				}
 			} else if (5 <= fontFileDropdown.value && fontFileDropdown.value <= 6) {
 				const paths = ['/MAI/MMes_yo.dat', '/SAI/SMes_yo.dat'];
-				const f = fs.get(paths[fontFileDropdown.value - 5]);
-				const tables = unpackSegmentedFile(f, 0, f);
+				const tables = unpackArchive(fs.get(paths[fontFileDropdown.value - 5]));
 				for (let i = 0; i < tables.length - 1; ++i) {
 					const miniFonts = findMiniFonts(tables[i]);
 					if (miniFonts.length) fontSelections.push([`Table 0x${i.toString(16)}`, miniFonts]);
@@ -838,7 +836,7 @@ window.initFonts = () => {
 
 			const search = table => {
 				let segments = table;
-				if (table instanceof DataView) segments = unpackSegmentedFile(table, 0, table);
+				if (table instanceof DataView) segments = unpackArchive(table);
 				searchFont(segments[0]);
 				// searchFont(segments[2]);
 				// searchFont(segments[4]);
@@ -848,8 +846,8 @@ window.initFonts = () => {
 			for (const table of fsext.battle.get('/BAI/BMes_cf.dat')) search(table);
 			for (const table of fsext.battle.get('/BAI/BMes_ji.dat')) search(table);
 			for (const table of fsext.battle.get('/BAI/BMes_yo.dat')) search(table);
-			for (const table of unpackSegmentedFile(fs.get('/MAI/MMes_yo.dat'), 0, fs.get('/MAI/MMes_yo.dat'))) search(table);
-			for (const table of unpackSegmentedFile(fs.get('/SAI/SMes_yo.dat'), 0, fs.get('/SAI/SMes_yo.dat'))) search(table);
+			for (const table of unpackArchive(fs.get('/MAI/MMes_yo.dat'))) search(table);
+			for (const table of unpackArchive(fs.get('/SAI/SMes_yo.dat'))) search(table);
 
 			search(fsext.emesmic);
 			search(fsext.emescolosseum);
@@ -1752,7 +1750,7 @@ window.initFonts = () => {
 			let columns;
 			if (path === '/EDataBC/EMesColosseum.dat') columns = fsext.emescolosseum;
 			else if (path === '/EDataMic/EMesMic.dat') columns = fsext.emesmic;
-			else columns = unpackSegmentedFile(table, 0, table);
+			else columns = unpackArchive(table);
 
 			const filteredColumns = [];
 			let maxRows = 0;
@@ -1872,7 +1870,7 @@ window.initFonts = () => {
 				let segments;
 				if (path === '/FEvent/FEvent.dat') segments = fsext.fevent;
 				else if (path.startsWith('/BAI/')) segments = fsext.battle.get(path);
-				else segments = unpackSegmentedFile(fs.get(path), 0, fs.get(path));
+				else segments = unpackArchive(fs.get(path));
 
 				if (path === '/FEvent/FEvent.dat') {
 					for (let i = 2, roomId = 0; i < segments.length; i += 3, ++roomId) {
