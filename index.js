@@ -2714,7 +2714,7 @@
 		dump.textContent = 'Dump';
 		dump.addEventListener('click', () => {
 			const index = select.value;
-			const data = lzBis(fsext.fmapdata[index]);
+			const data = rlz(fsext.fmapdata[index]);
 			download(`FMapData-${index.toString(16)}.bin`, data.buffer);
 		});
 		section.appendChild(dump);
@@ -2793,7 +2793,7 @@
 		const animeToProps = (fmapdataTiles.animeToProps = new Map());
 		paletteSelectPlaceholder.addEventListener('mousedown', () => {
 			for (let i = 0; i < field.rooms.length; ++i) {
-				const props = unpackSegmented32(lzBis(fsext.fmapdata[field.rooms[i].props]));
+				const props = unpackSegmented32(rlz(fsext.fmapdata[field.rooms[i].props]));
 				const passiveAnimations = unpackSegmented32(props[10]);
 				for (const passiveAnime of passiveAnimations) {
 					const tileset = passiveAnime.getInt16(4, true);
@@ -2840,7 +2840,7 @@
 
 		const render = () => {
 			const index = select.value;
-			const data = lzBis(fsext.fmapdata[index]);
+			const data = rlz(fsext.fmapdata[index]);
 
 			let palettes = [
 				globalPalette256,
@@ -2853,7 +2853,7 @@
 			if (paletteOptions.length) {
 				const roomIndex = paletteOptions[paletteSelectPlaceholder.value];
 				const room = field.rooms[roomIndex];
-				const props = unpackSegmented32(lzBis(fsext.fmapdata[room.props]));
+				const props = unpackSegmented32(rlz(fsext.fmapdata[room.props]));
 				palettes = [props[3], props[3], props[4], props[4], props[5], props[5]];
 			}
 
@@ -3080,11 +3080,11 @@
 		const update = () => {
 			const rawRoom = bmaps[bmapDropdown.value];
 			battle.room = room = {
-				tileset: rawRoom.tileset?.byteLength ? bufToU8(lzBis(rawRoom.tileset)) : undefined,
+				tileset: rawRoom.tileset?.byteLength ? bufToU8(rlz(rawRoom.tileset)) : undefined,
 				palette: rawRoom.palette?.byteLength ? rgb15To32(bufToU16(rawRoom.palette)) : undefined,
 				tilemaps: rawRoom.tilemaps.map(x => (x?.byteLength ? bufToU16(x) : undefined)),
 				tilesetAnimated: rawRoom.tilesetAnimated?.byteLength
-					? bufToU8(lzBis(rawRoom.tilesetAnimated))
+					? bufToU8(rlz(rawRoom.tilesetAnimated))
 					: undefined,
 				paletteAnimations: rfx.parse(rawRoom.paletteAnimations),
 				bgAnimations: rfx.parse(rawRoom.bgAnimations),
@@ -3426,7 +3426,7 @@
 		battle.png = (roomId, bg1, bg2, bg3, margins) => {
 			// this is almost identical to field.png
 			const rawRoom = battle.bmaps[roomId];
-			const tileset = bufToU8(lzBis(rawRoom.tileset));
+			const tileset = bufToU8(rlz(rawRoom.tileset));
 			const palette = rgb15To32(bufToU16(rawRoom.palette));
 			const tilemaps = rawRoom.tilemaps.map(x => (x?.byteLength ? bufToU16(x) : undefined));
 
@@ -3515,7 +3515,7 @@
 		section.appendChild(metaPreview);
 
 		const render = () => {
-			const room = unpackSegmented32(lzBis(bmapg[bmapgSelect.value]));
+			const room = unpackSegmented32(rlz(bmapg[bmapgSelect.value]));
 			const palette = room[0]?.byteLength && rgb15To32(bufToU16(room[0]));
 			const tileset = room[1]?.byteLength && bufToU8(room[1]);
 			const tilemaps = [2, 3].map(index => room[index]?.byteLength && bufToU16(room[index]));
@@ -3692,7 +3692,7 @@
 			const tilesetDat = maps[tilesetOptions[tilesetSelect.value][1]];
 			let tileset;
 			try {
-				tileset = bufToU8(lzBis(tilesetDat));
+				tileset = bufToU8(rlz(tilesetDat));
 			} catch (_) {}
 			{
 				const ctx16 = tilesetCanvas16.getContext('2d');
@@ -3733,7 +3733,7 @@
 			const tilemapDat = maps[tilemapOptions[tilemapSelect.value][1]];
 			let tilemap;
 			try {
-				tilemap = bufToU16(lzBis(tilemapDat));
+				tilemap = bufToU16(rlz(tilemapDat));
 			} catch (_) {}
 
 			{
@@ -3984,14 +3984,14 @@
 
 			let cell;
 			try {
-				cell = lzBis(segments[config.getUint16(0, true)]);
+				cell = rlz(segments[config.getUint16(0, true)]);
 			} catch (err) {
 				console.warn('Failed to decompress sequence:', err);
 				cell = undefined;
 			}
 
 			try {
-				texture = lzBis(segments[config.getUint16(2, true)]);
+				texture = rlz(segments[config.getUint16(2, true)]);
 			} catch (err) {
 				console.warn('Failed to decompress texture:', err);
 				texture = undefined;
@@ -4443,7 +4443,7 @@
 
 				// the compressed textures can expand to 0 bytes
 				const texCompressed = texs[id];
-				const tex = texCompressed.byteLength ? lzBis(texCompressed) : undefined;
+				const tex = texCompressed.byteLength ? rlz(texCompressed) : undefined;
 				if (!tex?.byteLength) {
 					addHTML(metaTop, `Texture 0x${id.toString(16)} is empty`);
 					preview.style.display = 'none';
@@ -7331,7 +7331,7 @@
 		\n%clatin1(off, len, dat) \nbytes(off, len, dat) \nbits(off, len, dat) \
 		\ndownload(name, dat, mime = 'application/octet-stream') %c \
 		\n\nCompression/Packing functions: \
-		\n%cblz(indat) \nblzCompress(indat, minimumSize?) \nlzBis(indat) \nlzBisCompress(indat, blockSize = 512) \
+		\n%cblz(indat) \nblzCompress(indat, minimumSize?) \nrlz(indat) \nrlzCompress(indat, optimized?) \
 		\nzipStore(files) \nunpackArchive(fileDat, headerDat?) \nunpackSegmented32(dat) \
 		\nunpackSegmented16(dat) %c \
 		\n\nView functions: \

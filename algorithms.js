@@ -203,9 +203,10 @@ window.initAlgorithms = () => {
 	});
 
 	/**
-	 * Decompresses the custom lzss-like used in various BIS files
+	 * Decompresses AlphaDream's custom format (we call it "RLZ", which is a mash of "run-length" and "LZ" compression)
+	 * This is used throughout BIS, usually for graphics, but is also used in Partners in Time
 	 */
-	const lzBis = (window.lzBis = indat => {
+	const rlz = (window.rlz = indat => {
 		let inoff = 0;
 		const readFunnyVarLength = () => {
 			const composite = indat.getUint8(inoff++);
@@ -254,133 +255,160 @@ window.initAlgorithms = () => {
 			}
 		}
 
-		return Object.assign(new DataView(outbuf.buffer), { inoff });
+		return bufToDat(outbuf);
 	});
 
 	/**
-	 * Compresses the custom lzss-like format used in various BIS files.
-	 * The compression matches **exactly** what you would find in a ROM. (i.e. lzBisCompress(lzBis(dat)) = dat)
-	 * Using a custom `blockSize` larger than 512 will make the output smaller, but may cause the game to crash.
+	 * Compresses AlphaDream's custom format.
+	 * In the vanilla game, every block decompresses to 512 bytes of data.
+	 * Using different block sizes can cause instability. But thanks to how clDPP is structured, we can get away with
+	 * COMPRESSED block sizes of up to 768 bytes each, which usually makes compression smaller, therefore making it
+	 * much easier to apply patches to the ROM. That happens if optimized = true.
 	 */
-	const lzBisCompress = (window.lzBisCompress = (indat, blockSize = 512) => {
-		const outbuf = new Uint8Array(indat.byteLength * 2);
-		let outoff = 0;
-		const writeFunnyVarLength = x => {
-			if (x < 1 << 6) {
-				outbuf[outoff++] = x;
-			} else if (x < 1 << 14) {
-				outbuf[outoff++] = (x & 0x3f) | 0x40;
-				outbuf[outoff++] = x >> 6;
-			} else {
-				outbuf[outoff++] = (x & 0x3f) | 0x80;
-				outbuf[outoff++] = (x >> 6) & 0xff; // note that these two overlap, i'm not sure why,
-				outbuf[outoff++] = x >> 12; // but they do, and that's how it is
-			}
-		};
-		writeFunnyVarLength(indat.byteLength);
+	const rlzCompress = (window.rlzCompress = (indat, optimized = false) => {
+		// the worst-case overhead would be if every token is a "literal", which would be a 5/4 compression ratio, plus
+		// 2 bytes for each block (assume a 512 block size), plus up to 8 bytes for the header, so:
+		// ((640+2)/128*originalSize + 8)
+		const outbuf = new Uint8Array(Math.ceil(642 / 128 * indat.byteLength + 8));
+		// we'll write the header last, because we don't know how many blocks we'll need yet
 
-		// each compression block will decompress into exactly 512 bytes of output
-		const inblocks = [];
-		for (let blockStart = 0; blockStart < indat.byteLength; blockStart += blockSize) {
-			inblocks.push(sliceDataView(indat, blockStart, Math.min(blockStart + blockSize, indat.byteLength)));
-		}
-		writeFunnyVarLength(inblocks.length - 1);
+		const inbuf = bufToU8(indat);
+		let numBlocks = 0;
+		let outoff = 8;
+		let inoff = 0;
+		while (inoff < indat.byteLength) {
+			// start block
+			++numBlocks;
+			const inBlockEnd = optimized ? indat.byteLength : Math.min(indat.byteLength, inoff + 0x200);
+			const outBlockEnd = optimized ? outoff + 0x300 : Infinity;
 
-		for (let i = 0; i < inblocks.length; ++i) {
-			const inblock = inblocks[i];
-			const blockLengthOffset = outoff;
+			const blockSizeOffset = outoff; // write later
 			outoff += 2;
-
-			let controlByteOffset = outoff++;
-			let controlByteEntries = 0;
-
-			for (let inoff = 0; inoff < inblock.byteLength; ) {
-				const byte = inblock.getUint8(inoff);
-				if (inoff + 1 >= inblock.byteLength) {
-					// only a literal makes sense right now
-					++inoff;
-					outbuf[outoff++] = byte;
-					outbuf[controlByteOffset] |= 1 << (controlByteEntries++ * 2);
-
-					if (controlByteEntries >= 4) {
-						controlByteOffset = outoff++;
-						controlByteEntries = 0;
+			let forceLastToken = false; // only for optimized blocks
+			block: do {
+				const ctrlOffset = outoff++;
+				for (let i = 0; i < 4 && inoff < inBlockEnd && outoff < outBlockEnd && !forceLastToken; ++i) {
+					// when doing an optimized write, we need to ensure that block sizes never exceed 768.
+					// we also need to ensure that we end every block with an *even* inoff, because the 16-bit
+					// decompression routine for VRAM (e.g. tilesets) requires it
+					if (optimized) {
+						// if this is our last chance, we have to ensure that inoff ends on an even number
+						if (outBlockEnd - outoff <= 4) forceLastToken = true;
 					}
-					break;
-				}
 
-				const next = inblock.getUint8(inoff + 1);
+					const byte = inbuf[inoff];
+					const maxLength = inBlockEnd - inoff;
 
-				let bestRepetitions = 1;
-				let bestBackReference = 0;
-				let bestBackReferenceOffset;
-				if (byte === next) {
-					// repeated bytes; see how far the repetition goes
-					for (
-						bestRepetitions = 2;
-						bestRepetitions < 257 && inoff + bestRepetitions < inblock.byteLength;
-						++bestRepetitions
-					) {
-						if (inblock.getUint8(inoff + bestRepetitions) !== byte) break;
+					// check if we can do a run (which is the same byte repeated)
+					let runLength = 1;
+					const maxRunLength = Math.min(257, maxLength);
+					for (; runLength < maxRunLength; ++runLength) {
+						if (inbuf[inoff + runLength] !== byte) break;
 					}
-				}
 
-				// try back-references
-				if (bestRepetitions <= 16) {
-					const short = (next << 8) | byte;
-					const globalInoff = inoff + i * blockSize;
-					for (let j = Math.min(4095, globalInoff); j >= 2; --j) {
-						const seekedShort = indat.getUint16(globalInoff - j, true);
-						if (seekedShort === short) {
-							let length = 2;
-							for (; length < 17 && length < j && inoff + length < inblock.byteLength; ++length) {
-								if (inblock.getUint8(inoff + length) !== indat.getUint8(globalInoff - j + length))
-									break;
+					if (optimized && forceLastToken && ((inoff + runLength) & 1)) --runLength;
+
+					// check if a back-reference would be longer (max length 17)
+					if (runLength < 17 && maxLength >= 2) {
+						let bestOffset = 0;
+						let bestLength = 1;
+
+						const maxBackOffset = Math.min(inoff, 0xfff);
+						const maxBackLength = Math.min(17, maxLength);
+						lz: for (let backOffset = maxBackOffset; backOffset >= 2; --backOffset) {
+							// make sure the first byte matches
+							if (inbuf[inoff - backOffset] !== inbuf[inoff]) continue;
+							// make sure this has the *potential* to be better
+							if (inbuf[inoff - backOffset + bestLength] !== inbuf[inoff + bestLength]) continue;
+
+							// check that the bytes from 1..(bestLength-1) match too
+							for (let j = 1; j < bestLength; ++j) {
+								if (inbuf[inoff - backOffset + j] !== inbuf[inoff + j]) continue lz;
 							}
 
-							if (length > bestBackReference) {
-								bestBackReference = length;
-								bestBackReferenceOffset = j;
-							}
+							// OK! this is definitely better, let's see how many more bytes we can match (up to 17)
+							const localMaxBackLength = optimized ? maxBackLength : Math.min(maxBackLength, backOffset);
+							if (bestLength >= localMaxBackLength) continue;
+
+							bestOffset = backOffset;
+							do {
+								++bestLength;
+								if (inbuf[inoff - backOffset + bestLength] !== inbuf[inoff + bestLength]) break;
+							} while (bestLength < localMaxBackLength);
+
+							// check if this is the absolute best back-reference we can even do
+							if (bestLength === maxBackLength) break;
+						}
+
+						// see if it's worth encoding this back-reference
+						if (optimized && forceLastToken && ((inoff + bestLength) & 1)) --bestLength;
+
+						if (bestLength > runLength && bestLength >= 2) {
+							inoff += bestLength;
+							outbuf[outoff++] = bestOffset;
+							outbuf[outoff++] = ((bestOffset >> 8) << 4) | (bestLength - 2);
+							outbuf[ctrlOffset] |= 2 << (i * 2);
+							continue;
 						}
 					}
-				}
 
-				if (bestBackReference > bestRepetitions && bestBackReference >= 2) {
-					// prefer back references
-					outbuf[outoff++] = bestBackReferenceOffset & 0xff;
-					outbuf[outoff++] = ((bestBackReferenceOffset >> 4) & 0xf0) | (bestBackReference - 2);
-					inoff += bestBackReference;
+					// nope, so check if a run length is worth encoding
+					if (runLength >= 2) {
+						inoff += runLength;
+						outbuf[outoff++] = runLength - 2;
+						outbuf[outoff++] = byte;
+						outbuf[ctrlOffset] |= 3 << (i * 2);
+						continue;
+					}
 
-					outbuf[controlByteOffset] |= 2 << (controlByteEntries++ * 2);
-				} else if (bestRepetitions >= 2) {
-					// prefer repetitions
-					outbuf[outoff++] = bestRepetitions - 2;
-					outbuf[outoff++] = byte;
-					inoff += bestRepetitions;
-
-					outbuf[controlByteOffset] |= 3 << (controlByteEntries++ * 2);
-				} else {
-					// prefer literal
-					outbuf[outoff++] = byte;
+					// nope, all we can do is a literal
+					if (optimized && forceLastToken && ((inoff + 1) & 1)) break;
 					++inoff;
-
-					outbuf[controlByteOffset] |= 1 << (controlByteEntries++ * 2);
+					outbuf[outoff++] = byte;
+					outbuf[ctrlOffset] |= 1 << (i * 2);
 				}
 
-				if (controlByteEntries >= 4) {
-					controlByteOffset = outoff++;
-					controlByteEntries = 0;
+				if ((inoff >= inBlockEnd || outoff >= outBlockEnd || forceLastToken) && (outbuf[ctrlOffset] >> 6)) {
+					// this is the end of the block.
+					// blocks only truly end when the ctrl is 0. if the last ctrl in this byte *wasn't* zero, then
+					// we need to add another
+					++outoff;
 				}
-			}
+			} while (inoff < inBlockEnd && outoff < outBlockEnd && !forceLastToken);
 
-			const blockLength = outoff - blockLengthOffset - 2;
-			outbuf[blockLengthOffset] = blockLength & 0xff;
-			outbuf[blockLengthOffset + 1] = blockLength >> 8;
+			outbuf[blockSizeOffset] = (outoff - blockSizeOffset - 2);
+			outbuf[blockSizeOffset + 1] = (outoff - blockSizeOffset - 2) >> 8;
 		}
 
-		return new DataView(outbuf.buffer, 0, Math.ceil(outoff / 4) * 4);
+		// finally, write the header... backwards
+		const endOffset = outoff;
+		outoff = 8;
+		const writeVarLength = x => {
+			if (x < (1 << 6)) {
+				outbuf[--outoff] = x;
+			} else if (x < (1 << 14)) {
+				outbuf[--outoff] = x >> 6;
+				outbuf[--outoff] = (x & 0x3f) | (1 << 6);
+			} else if (x < (1 << 20)) {
+				outbuf[--outoff] = x >> 12; // note that these two bytes share some bits!
+				outbuf[--outoff] = x >> 6;  // ------------------------------------------
+				outbuf[--outoff] = (x & 0x3f) | (2 << 6);
+			} else {
+				outbuf[--outoff] = x >> 18; // note that these three bytes share some bits!
+				outbuf[--outoff] = x >> 12; // --------------------------------------------
+				outbuf[--outoff] = x >> 6;  // --------------------------------------------
+				outbuf[--outoff] = (x & 0x3f) | (3 << 6);
+			}
+		};
+		writeVarLength(numBlocks - 1);
+		writeVarLength(indat.byteLength);
+
+		return sliceDataView(bufToDat(outbuf), outoff, endOffset);
 	});
+
+	// for backwards compatibility with old scripts only
+	window.lzBis = window.rlz;
+	window.lzBisCompress = window.rlzCompress;
 
 	const crc16Table = new Uint16Array(256);
 	for (let i = 0; i < 256; ++i) {

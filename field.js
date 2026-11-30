@@ -345,9 +345,9 @@ window.initField = () => {
 
 			const room = (field.room = {
 				indices,
-				props: unpackSegmented32(lzBis(fsext.fmapdata[indices.props])),
+				props: unpackSegmented32(rlz(fsext.fmapdata[indices.props])),
 				tilesets: [indices.l1, indices.l2, indices.l3].map(
-					index => index !== -1 && bufToU8(lzBis(fsext.fmapdata[index])),
+					index => index !== -1 && bufToU8(rlz(fsext.fmapdata[index])),
 				),
 			});
 			Object.assign(room, {
@@ -954,7 +954,7 @@ window.initField = () => {
 			for (let i = 0; i < tileAnimations.length; ++i) {
 				const flags = tileAnimations[i].getUint32(0, true);
 				const animeIndex = tileAnimations[i].getUint16(4, true);
-				const animTileset = lzBis(fsext.fmapdata[fsext.fieldAnimeIndices[animeIndex]]);
+				const animTileset = rlz(fsext.fmapdata[fsext.fieldAnimeIndices[animeIndex]]);
 				const container = {
 					nextUpdateTick: undefined,
 					startTick: undefined,
@@ -1369,7 +1369,7 @@ window.initField = () => {
 		// i write this boilerplate a LOT so this is a nice shorthand for the devtools console
 		field.props = function* () {
 			for (let i = 0; i < field.rooms.length; ++i) {
-				yield [i, unpackSegmented32(lzBis(fsext.fmapdata[field.rooms[i].props]))];
+				yield [i, unpackSegmented32(rlz(fsext.fmapdata[field.rooms[i].props]))];
 			}
 		};
 
@@ -1963,7 +1963,7 @@ window.initField = () => {
 		// totally separate from the rest of field.js; this is all you need to render a room
 		field.png = (roomId, bg1, bg2, bg3, margins) => {
 			const room = field.rooms[roomId];
-			const props = unpackSegmented32(lzBis(fsext.fmapdata[room.props]));
+			const props = unpackSegmented32(rlz(fsext.fmapdata[room.props]));
 			const tilemaps = [props[0], props[1], props[2]].map(buf => bufToU16(buf));
 			const palettes = [props[3], props[4], props[5]].map(buf => rgb15To32(bufToU16(buf)));
 
@@ -1986,7 +1986,7 @@ window.initField = () => {
 				const palette = palettes[i];
 				const tilemap = tilemaps[i];
 				if (!tilemap.byteLength || !palette.byteLength) continue;
-				const tileset = bufToU8(lzBis(fsext.fmapdata[[room.l1, room.l2, room.l3][i]]));
+				const tileset = bufToU8(rlz(fsext.fmapdata[[room.l1, room.l2, room.l3][i]]));
 
 				let tilemapOff = 0;
 				for (let x = inset; x < layerWidth - inset; ++x) {
