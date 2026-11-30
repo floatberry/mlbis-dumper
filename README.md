@@ -1,13 +1,13 @@
 # mlbis-dumper
 This work-in-progress tool displays data from Mario & Luigi: Bowser's Inside
 Story. It runs completely offline in the browser. Try it out at
-https://8y8x.github.io/mlbis-dumper/ or https://inf.gg/mlbis/dumper!
+https://inf.gg/mlbis/dumper! *(or https://floatberry.github.io/mlbis-dumper/)*
 
 <div align="center">
-<img src="https://raw.githubusercontent.com/8y8x/mlbis-dumper/refs/heads/main/assets/gallery-field-maps-or8.png" width="45%"></img>
-<img src="https://raw.githubusercontent.com/8y8x/mlbis-dumper/refs/heads/main/assets/gallery-fonts-or8.png" width="45%"></img>
-<img src="https://raw.githubusercontent.com/8y8x/mlbis-dumper/refs/heads/main/assets/gallery-battle-maps-or8.png" width="45%"></img>
-<img src="https://raw.githubusercontent.com/8y8x/mlbis-dumper/refs/heads/main/assets/gallery-battle-scripts-or8.png" width="45%"></img>
+<img src="https://raw.githubusercontent.com/floatberry/mlbis-dumper/refs/heads/main/assets/gallery-field-maps-or8.png" width="45%"></img>
+<img src="https://raw.githubusercontent.com/floatberry/mlbis-dumper/refs/heads/main/assets/gallery-fonts-or8.png" width="45%"></img>
+<img src="https://raw.githubusercontent.com/floatberry/mlbis-dumper/refs/heads/main/assets/gallery-battle-maps-or8.png" width="45%"></img>
+<img src="https://raw.githubusercontent.com/floatberry/mlbis-dumper/refs/heads/main/assets/gallery-battle-scripts-or8.png" width="45%"></img>
 </div>
 
 The primary motivation for this project is to find as much unused content as
@@ -92,20 +92,15 @@ While this tool isn't made for modding, you can do basic patches from your
 browser's console (Ctrl+Shift+J or Cmd+Option+I). For example:
 ```js
 propsDatComp = fsext.fmapdata[field.rooms[0x239].props];
-propsDat = lzBis(propsDatComp);
+propsDat = rlz(propsDatComp);
 props = unpackSegmented32(propsDat);
 loadingZones = bufToU16(props[7]);
 loadingZones[24 + 1] = 0x15b; // right zone, room id
 loadingZones[24 + 7] = 30; // right zone, enter x
 loadingZones[24 + 8] = 144; // right zone, enter y
 loadingZones[24 + 9] = 0; // right zone, enter z
-propsDatRecomp = lzBisCompress(propsDat);
-if (propsDatRecomp.byteLength > propsDatComp.byteLength) {
-    // use slightly larger block size so the compressed version stays smaller
-    propsDatRecomp = lzBisCompress(propsDat, 768);
-    console.log('using block size 768');
-}
-bufToU8(propsDatComp).set(bufToU8(propsDatRecomp), 0);
+propsDatRecomp = rlzCompress(propsDat, true);
+bufToU8(propsDatComp).set(bufToU8(propsDatRecomp));
 download('mlbis_patched.nds', file);
 ```
 will change the right loading zone in the final save room to bring you to the
